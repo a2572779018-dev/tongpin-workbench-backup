@@ -22,7 +22,10 @@ function shellSpec(line) {
     for (const key of ["PATH", "PATHEXT", "ComSpec", "SystemDrive", "windir", "USERNAME", "PROCESSOR_ARCHITECTURE", "NUMBER_OF_PROCESSORS"]) {
       if (process.env[key]) env[key] = process.env[key];
     }
+    // Windows PowerShell amends PSModulePath at startup even if provided by
+    // the parent. Resolve built-ins from its own modules, after startup.
     return { file:powershell, args:["-NoLogo","-NoProfile","-NonInteractive","-Command",
+      "$env:PSModulePath = $PSHOME + '\\Modules'; " +
       "[Console]::OutputEncoding=[Text.UTF8Encoding]::new(); $ErrorActionPreference='Stop'; " + line +
       "\r\n$ok = $?; if ($LASTEXITCODE) { exit $LASTEXITCODE }; if (!$ok) { exit 1 }; exit 0"], env };
   }
@@ -58,7 +61,7 @@ function invokeTerminal(line, cwd, signal, timeout = 300000) {
       if (win) {
         if (child.exitCode === null) {
           const kill = spawn(path.join(env.SystemRoot,"System32","taskkill.exe"),
-            ["/PID",String(child.pid),"/T","/F"],{windowsHide:true,stdio:"ignore",env});
+            ["/PID",String(child.pid),"/T","/F"],{windowsHide:true,stdio:"ignore",env,timeout:1500});
           kill.on("error",()=>child.kill());
           kill.on("exit",()=>{ if (child.exitCode === null) child.kill(); });
         }
@@ -71,7 +74,21 @@ function invokeTerminal(line, cwd, signal, timeout = 300000) {
     const cancel = () => stop("已请求停止");
     const timer = setTimeout(()=>stop("执行超时"),timeout);
     signal.addEventListener("abort",cancel,{once:true});
-    const cleanup = () => { clearTimeout(timer); signal.removeEventListener("abort",cancel); };
+    // A descendant can keep the output pipes open after PowerShell exits.
+    // Drain available output, then stop waiting on inherited handles.
+    let drain;
+    if (win) child.once("exit", () => {
+      drain = setTimeout(() => {
+        truncated = true;
+        child.stdout.destroy();
+        child.stderr.destroy();
+      }, 1500);
+    });
+    const cleanup = () => {
+      clearTimeout(timer);
+      clearTimeout(drain);
+      signal.removeEventListener("abort",cancel);
+    };
     child.once("error",()=>{ cleanup(); reject(Error("start")); });
     child.once("close", code => {
       cleanup();

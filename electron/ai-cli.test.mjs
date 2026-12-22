@@ -162,8 +162,8 @@ it("uses the same AI roles as the service, and still requires an enabled compute
 
 it("keeps visible spaces intact, including indentation and filenames", async () => {
   const {invokeTerminal}=require("./ai-cli-terminal.cjs");
-  const line=process.platform==="win32" ? "Write-Output '  a  b.txt'" : "printf '  a  b.txt'";
-  expect((await invokeTerminal(line,tmpdir(),new AbortController().signal)).output).toBe("  a  b.txt");
+  const line=process.platform==="win32" ? "Write-Output '  中文  b.txt'" : "printf '  中文  b.txt'";
+  expect((await invokeTerminal(line,tmpdir(),new AbortController().signal)).output).toBe("  中文  b.txt");
 },15000);
 it("returns the native program exit code", async () => {
   const {invokeTerminal}=require("./ai-cli-terminal.cjs");
