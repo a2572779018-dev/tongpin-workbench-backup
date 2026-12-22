@@ -8,6 +8,7 @@ contextBridge.exposeInMainWorld("tongpin", {
     electron: process.versions.electron,
   },
   aiCli: Object.freeze({
+    platform: process.platform,
     run: (input) => ipcRenderer.invoke("ai-cli:run", input),
     cancel: (id) => ipcRenderer.invoke("ai-cli:cancel", id),
   }),

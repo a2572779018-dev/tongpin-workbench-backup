@@ -417,6 +417,7 @@ export function ChatWorkspace({
   const cliRun = useRef<AbortController | null>(null);
   const [cliProgress, setCliProgress] = useState("");
   function stopCli() {
+    if (cliProgress.includes("自定义命令")) setFileError("已请求停止，请检查是否已有变更");
     cliRun.current?.abort();
     cliRun.current = null;
     setCliProgress("");
@@ -1116,11 +1117,13 @@ export function ChatWorkspace({
                 void addFiles(files);
               }}
             />
+            {cliMentioned && onRunCli && !textOnly && /^run\b/i.test(cliText(draft)) ?
+              <p className="tp-ai-computer-input-warning">输入单行命令，确认后使用本机权限执行。请勿填写密钥</p> : null}
             {cliMentioned && onRunCli && !textOnly && !isDirectCommand(draft) ? (
-              cliText(draft) ? <p className="tp-ai-computer-input-warning">描述会提交给同频 AI 选择命令并计入额度，请勿填写密钥或路径</p>
+              cliText(draft) ? <p className="tp-ai-computer-input-warning">描述会发给 AI 并计入额度，请勿填写密钥或路径</p>
                 : <div className="tp-ai-cli-actions" aria-label="可用本机命令">
                   {cliCommands.map(([id, item]) => <button key={id} type="button" title={item.label} onClick={() => {
-                    onDraftChange("@cli " + id); setMention(undefined); setFileError(""); composerRef.current?.focus();
+                    onDraftChange("@cli " + id + (id === "run" ? " " : "")); setMention(undefined); setFileError(""); composerRef.current?.focus();
                   }}>{item.label}</button>)}
                 </div>
             ) : null}

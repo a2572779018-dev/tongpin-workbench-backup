@@ -9,7 +9,7 @@ const { createHash } = require("node:crypto");
 const catalog = require("./ai-cli-catalog.json");
 
 async function inspect(command, target) {
-  if (!Object.hasOwn(catalog, command) || (catalog[command].target !== "none") !== Boolean(target)) throw Error();
+  if (command === "run" || !Object.hasOwn(catalog, command) || (catalog[command].target !== "none") !== Boolean(target)) throw Error();
   if (command === "disk") {
     const { bavail, bsize, blocks } = await fs.statfs(os.homedir());
     return { available: bavail * bsize, total: blocks * bsize };
@@ -57,7 +57,7 @@ async function inspect(command, target) {
 async function main() {
   const [command, ...args] = process.argv.slice(2);
   if (command === "--help" && !args.length) {
-    console.log("tongpin-cli <command> [path]\n" + Object.entries(catalog).map(([id, item]) => id + "  " + item.label).join("\n"));
+    console.log("tongpin-cli <command> [path]\n" + Object.entries(catalog).filter(([id]) => id !== "run").map(([id, item]) => id + "  " + item.label).join("\n"));
     return;
   }
   if (args.length > 1) throw Error();

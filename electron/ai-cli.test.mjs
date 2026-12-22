@@ -36,7 +36,12 @@ describe("AI CLI", () => {
       expect((await run.run(event, request("disk"))).summary).toContain("可用");
       expect((await run.run(event, request("system"))).summary).toContain("内存");
       const link = join(dir, "link");
-      await symlink(file, link);
+      // Windows runners may create junctions without a symlink privilege.
+      if (process.platform === "win32") {
+        const sub = await mkdtemp(join(dir,"empty-"));
+        await symlink(sub,link,"junction");
+        expect((await host({pick:async()=>link}).run(event,request("folder"))).state).toBe("error");
+      } else await symlink(file, link);
       expect((await host({ pick: async () => link }).run(event, request("count"))).state).toBe("error");
       await writeFile(file, "");
       expect(JSON.parse(execFileSync(process.execPath, [cli, "count", file], {encoding: "utf8"}))).toEqual({bytes:0, lines:0});
@@ -83,4 +88,64 @@ it("checks live member and tier permissions after approval without sending a loc
     expect(await verifyCliAccess({...arg, fetchImpl})).toBe(expected);
     expect(fetchImpl).toHaveBeenCalledWith("https://test.invalid/api/ai/status", expect.objectContaining({redirect:"error",headers:{"X-Tongpin-Account":"A",Authorization:"Bearer fixture-only"}}));
   }
+});
+
+describe("one-time local terminal approval", () => {
+  const script = process.platform === "win32"
+    ? "Set-Content -LiteralPath result.txt -Value sample; Write-Output private-test"
+    : "echo sample > result.txt && echo private-test";
+  const custom = (line = script) => ({ ...request("run"), script:line });
+  it("executes the approved command once in the selected directory and does not share output by default", async () => {
+    const dir = await mkdtemp(join(tmpdir(),"tp consent "));
+    try {
+      const share = vi.fn(async () => false);
+      const confirm = vi.fn(async () => true);
+      const runner = host({ pick:async () => dir, confirm, share });
+      const input = custom();
+      const result = await runner.run(event,input);
+      expect(result).toMatchObject({state:"done", summary:expect.stringContaining("退出码 0")});
+      expect(confirm).toHaveBeenCalledWith("run",expect.any(String),dir,script);
+      expect(share).toHaveBeenCalledWith(expect.stringContaining("退出码 0"),expect.stringContaining("private-test"));
+      expect(JSON.stringify(result)).not.toMatch(/private-test|result.txt/);
+      expect(require("node:fs").readFileSync(join(dir,"result.txt"),"utf8")).toContain("sample");
+      expect((await runner.run(event,input)).state).toBe("error");
+      expect(confirm).toHaveBeenCalledOnce();
+      const failing = host({ pick:async () => dir, share:async () => true });
+      const failed = await failing.run(event,custom("echo example; exit 7"));
+      expect(failed.summary).toContain("退出码 7");
+      expect(failed.summary).toContain("example");
+      expect(failed.summary).not.toContain("已成功");
+    } finally { await rm(dir,{recursive:true,force:true}); }
+  },20000);
+  it("never starts without a visible bounded command, a folder, member consent and live access", async () => {
+    const invoke = vi.fn();
+    const pick = vi.fn(async () => tmpdir());
+    for (const object of [request("run"),custom(" "),custom("a\nb"),custom("a\u202eb"),custom("a".repeat(321)),{...custom(),cwd:"/"}]) {
+      expect((await host({pick, invoke}).run(event,object)).state).toBe("error");
+    }
+    expect(pick).not.toHaveBeenCalled();
+    for (const options of [{pick:async()=>null},{confirm:async()=>false},{authorize:async()=>false},{computerBusy:()=>true}]) {
+      expect((await host({pick,invoke,...options}).run(event,custom())).state).not.toBe("done");
+    }
+    expect(invoke).not.toHaveBeenCalled();
+  });
+  it("stops a running child on timeout and keeps output bounded",async () => {
+    const {invokeTerminal} = require("./ai-cli-terminal.cjs");
+    const signal = new AbortController().signal;
+    const isWin = process.platform === "win32";
+    const long = await invokeTerminal(isWin ? "Start-Sleep -Seconds 20" : "sleep 20",tmpdir(),signal,350);
+    expect(long.status).toContain("超时");
+    const output = await invokeTerminal(isWin ? "Write-Output ('a' * 9000)" : "printf '%09000d' 1",tmpdir(),signal);
+    expect(output.output.length).toBeLessThan(830);
+    expect(output.output).toContain("截断");
+  },15000);
+  it("discards output after account change", async () => {
+    let member="member-A";
+    const share=vi.fn();
+    const runner=host({pick:async()=>tmpdir(),share,currentMember:async()=>member,invoke:async()=>{
+      member="member-B";return { status:"退出码 0", output:"secret" };
+    }});
+    expect((await runner.run(event,custom())).state).toBe("error");
+    expect(share).not.toHaveBeenCalled();
+  });
 });

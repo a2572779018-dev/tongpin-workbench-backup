@@ -32,6 +32,10 @@ const entries = new Set(
 const required = [
   "/electron/main.cjs",
   "/electron/preload.cjs",
+  "/electron/ai-cli-catalog.json",
+  "/electron/ai-cli-host.cjs",
+  "/electron/ai-cli-terminal.cjs",
+  "/electron/tongpin-cli.cjs",
   "/electron/app-config.json",
   "/electron/credential-vault.cjs",
   "/electron/safe-storage-adapter.cjs",

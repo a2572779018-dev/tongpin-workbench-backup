@@ -34,7 +34,7 @@ describe("release announcement", () => {
       }),
     ).toBe(true);
     const body = formatReleaseAnnouncementBody(announcement!);
-    for (const change of ["同步失败", "按日期定位", "全选当日", "批量结转", "LRB", "发薪日"]) {
+    for (const change of ["@cli", "本机命令", "确认", "输出"]) {
       expect(body).toContain(change);
     }
   });

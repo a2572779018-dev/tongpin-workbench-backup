@@ -1894,7 +1894,8 @@ describe("computer agent Electron boundary", () => {
     expect(host).toContain('globalShortcut.register("Escape"');
     expect(host).toContain("Privacy_Accessibility");
     expect(host).toContain("Privacy_ScreenCapture");
-    expect(main).toContain("registerComputerAgentIpc({ ipcMain, getMainWindow: () => mainWindow, assertMainRendererEvent })");
+    expect(main).toContain("registerComputerAgentIpc({ ipcMain, getMainWindow: () => mainWindow, assertMainRendererEvent, cliActive: aiCli.isActive })");
+    expect(host).toContain("if (cliActive())");
     for (const reason of ['"logout"', '"window_closed"']) expect(main).toContain(`computerAgent?.stop(${reason})`);
     // The only child processes are two fixed osascript scripts: the window
     // list (pid validated) and the text recognizer (a private temporary picture).

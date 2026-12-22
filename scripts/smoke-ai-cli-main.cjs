@@ -14,14 +14,22 @@ let confirmations = 0;
 const sample = path.join(profile, "synthetic-sample.txt");
 require("node:fs").writeFileSync(sample, "first\nsecond\nthird");
 dialog.showOpenDialog = async (_, options) => {
+  if (options.properties[0] === "openDirectory") return { canceled:false,filePaths:[profile] };
   assert.deepEqual(options.properties, ["openFile"]);
   return { canceled:false, filePaths:[sample] };
 };
 dialog.showMessageBox = async (_window, options) => {
   assert.equal(options.defaultId, 0);
-  assert.ok(options.detail.startsWith(confirmations < 2 ? "tongpin-cli disk" : "tongpin-cli count"));
+  if (confirmations === 3 || confirmations === 5) {
+    assert.equal(options.type,"warning");
+    assert.ok(options.detail.includes(profile));
+    assert.ok(options.detail.endsWith(confirmations === 3 ? "echo private-result > marker.txt; echo private-result" : "echo share-result"));
+  } else if (confirmations === 4 || confirmations === 6) {
+    assert.ok(options.detail.includes(confirmations === 4 ? "private-result" : "share-result"));
+    assert.equal(options.buttons[0],"仅返回状态");
+  } else assert.ok(options.detail.startsWith(confirmations < 2 ? "tongpin-cli disk" : "tongpin-cli count"));
   confirmations++;
-  return { response: confirmations === 1 ? 0 : 1 };
+  return { response: confirmations === 1 || confirmations === 5 ? 0 : 1 };
 };
 app.whenReady().then(() => {
   session.defaultSession.webRequest.onBeforeRequest((details, done) => done({
@@ -60,7 +68,7 @@ async function checkChat() {
     return "reopened";
   }
   setText("@cli ");
-  await wait(() => document.querySelectorAll(".tp-ai-cli-actions button").length >= 5, "command list");
+  await wait(() => document.querySelectorAll(".tp-ai-cli-actions button").length >= 6, "command list");
   await send("@cli disk");
   await wait(() => input() && document.body.innerText.includes("已取消本机命令"), "cancel");
   if (input().value !== "@cli disk") throw Error("cancel lost draft");
@@ -81,6 +89,13 @@ async function checkChat() {
   await send("@cli count");
   await wait(() => document.body.innerText.includes("3 行") && snapshot()?.conversations.find(c=>c.title==="CLI验收")?.messages.length === 2, "file result");
   if (JSON.stringify(snapshot()).includes("synthetic-sample") || JSON.stringify(snapshot()).includes("first")) throw Error("leaked target");
+  await wait(input,"custom input");
+  await send("@cli run echo private-result > marker.txt; echo private-result");
+  await wait(() => input() && document.body.innerText.includes("退出码 0") && snapshot()?.conversations.find(c=>c.title==="CLI验收")?.messages.length === 4, "terminal status");
+  if (/private-result|marker\.txt/.test(JSON.stringify(snapshot()))) throw Error("private command shared");
+  await send("@cli 请显示测试用的分享结果");
+  await wait(() => input() && document.body.innerText.includes("share-result") && snapshot()?.conversations.find(c=>c.title==="CLI验收")?.messages.length === 6,"approved terminal output");
+  if (JSON.stringify(snapshot()).includes("echo share-result")) throw Error("shared raw command");
   const oldChat = () => document.querySelector('button[title="A 异步任务"]');
   await wait(oldChat,"previous chat");
   oldChat().click();
@@ -98,8 +113,9 @@ app.on("web-contents-created", (_, contents) => {
       const state = await contents.executeJavaScript("(" + checkChat.toString() + ")()", true);
       if (state === "reload") { console.log("CLI new chat and switch OK. Reloading."); contents.reload(); return; }
       assert.equal(state, "reopened");
-      assert.equal(confirmations, 3);
-      console.log("CLI Smoke OK: real renderer, isolated session, rejection, synthetic plan, real IPC + child, file selection, new chat, switching, reload, followup context");
+      assert.equal(confirmations, 7);
+      assert.equal(require("node:fs").readFileSync(path.join(profile,"marker.txt"),"utf8").trim(),"private-result");
+      console.log("CLI Smoke OK: real renderer, isolated session, rejection, synthetic plan, real IPC + child, file selection, custom write, private output, approved output, new chat, switching, reload, followup context");
       app.exit(0);
     } catch (error) {
       console.error(error.message); app.exit(1);

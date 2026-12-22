@@ -183,7 +183,28 @@ const aiCli = createCliHost({
     });
     return result.canceled ? null : result.filePaths[0];
   },
-  confirm: async (command, label, selected) => {
+  computerBusy: () => Boolean(computerAgent?.isActive() || computerUseController?.needsShutdown()),
+  share: async (status, output) => {
+    const result = await dialog.showMessageBox(mainWindow, {
+      type:"question", title:"同频 AI · 本机输出", message:status,
+      detail:"以下内容可能包含私密信息。仅在核对后分享至云端对话。\n\n" + output,
+      buttons:["仅返回状态","分享以上输出"], defaultId:0, cancelId:0, noLink:true,
+    });
+    return result.response === 1;
+  },
+  confirm: async (command, label, selected, script) => {
+    if (command === "run") {
+      const shell = process.platform === "win32" ? "Windows PowerShell" : process.platform === "darwin" ? "zsh" : "sh";
+      const result = await dialog.showMessageBox(mainWindow, {
+        type:"warning", title:"同频 AI · 本机命令", message:"仅运行一次此命令？",
+        detail:[
+          "命令使用你的系统权限，可访问目录外的文件、联网或删除数据。取消不能撤销已发生的变更。",
+          "工作目录\n" + selected, shell + "\n" + script,
+        ].join("\n\n"),
+        buttons:["取消","确认执行一次"], defaultId:0, cancelId:0, noLink:true,
+      });
+      return result.response === 1;
+    }
     const result = await dialog.showMessageBox(mainWindow, {
       type: "question", title: "同频 AI · 本机命令", message: label,
       detail: ["tongpin-cli " + command, selected, "只读执行。结果将同步到当前对话，文件内容与路径保留在本机。"].filter(Boolean).join("\n\n"),
@@ -1481,13 +1502,14 @@ function registerDesktopIpc() {
     assertMainRendererEvent(event);
     if (typeof id === "string") aiCli.cancel(id);
   });
-  computerAgent = registerComputerAgentIpc({ ipcMain, getMainWindow: () => mainWindow, assertMainRendererEvent });
+  computerAgent = registerComputerAgentIpc({ ipcMain, getMainWindow: () => mainWindow, assertMainRendererEvent, cliActive: aiCli.isActive });
   ipcMain.handle("computer-use:probe", async (event) => {
     assertMainRendererEvent(event);
     return getComputerUseController().probe();
   });
   ipcMain.handle("computer-use:start-session", async (event) => {
     assertMainRendererEvent(event);
+    if (aiCli.isActive()) return {ok:false, error:{code:"session_busy",message:"请先结束本机命令"}};
     return getComputerUseController().startSession();
   });
   ipcMain.handle("computer-use:stop-session", async (event) => {
@@ -2278,6 +2300,8 @@ function configureUpdater() {
 }
 
 function configureSystemResumeBridge() {
+  powerMonitor.on("lock-screen", () => aiCli.cancel());
+  powerMonitor.on("suspend", () => aiCli.cancel());
   const sendResume = () => {
     const timer = setTimeout(() => {
       if (!mainWindow || mainWindow.isDestroyed()) return;

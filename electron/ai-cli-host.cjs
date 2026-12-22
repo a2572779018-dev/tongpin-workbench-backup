@@ -3,7 +3,9 @@ const { execFile } = require("node:child_process");
 const path = require("node:path");
 const catalog = require("./ai-cli-catalog.json");
 
-// Only our bundled read-only CLI may be run. No shell, inherited Node flags,
+const { visibleLine, invokeTerminal } = require("./ai-cli-terminal.cjs");
+
+// The five built-ins never use a shell, inherited Node flags,
 // model-authored argv, renderer paths, raw stdout, stderr or file contents.
 function executeCli(command, target, signal) {
   const env = { ELECTRON_RUN_AS_NODE: "1" };
@@ -62,24 +64,32 @@ async function verifyCliAccess({ session, accountId, mode, apiUrl, fetchImpl, si
     Array.isArray(status.computerTiers) && status.computerTiers.includes(mode);
 }
 
-function createCliHost({ assertSender, currentMember, authorize, pick, confirm, execute = executeCli }) {
+function createCliHost({ assertSender, currentMember, authorize, pick, confirm, share, computerBusy = () => false, invoke = invokeTerminal, execute = executeCli }) {
   let active;
+  const attempts = new Set();
   const cancelled = { state: "cancelled" };
   return {
+    isActive: () => Boolean(active),
     cancel(id) {
       if (active && (id === undefined || id === active.id)) active.controller.abort();
     },
     async run(event, input) {
       assertSender(event);
-      if (active) return { state: "busy" };
-      if (!input || typeof input !== "object" || Object.keys(input).sort().join() !== "accountId,command,id,mode" ||
+      if (active || computerBusy()) return { state: "busy" };
+      const custom = input?.command === "run";
+      const fields = custom ? "accountId,command,id,mode,script" : "accountId,command,id,mode";
+      if (!input || typeof input !== "object" || Object.keys(input).sort().join() !== fields ||
+        (custom && !visibleLine(input.script)) ||
         !["quick", "standard", "deep", "pro"].includes(input.mode) ||
         typeof input.id !== "string" || !/^[0-9a-f-]{36}$/i.test(input.id) ||
         typeof input.accountId !== "string" || !input.accountId || input.accountId.length > 160 ||
         typeof input.command !== "string" || !Object.hasOwn(catalog, input.command)) {
         return { state: "error", message: "命令不受支持" };
       }
-      const { id, accountId, command, mode } = input;
+      const { id, accountId, command, mode, script } = input;
+      if (attempts.has(id)) return {state:"error",message:"该命令已经处理，请先核实结果"};
+      if (custom) attempts.add(id);
+      let launched = false;
       const { target, label } = catalog[command];
       const controller = new AbortController();
       active = { id, controller };
@@ -95,7 +105,13 @@ function createCliHost({ assertSender, currentMember, authorize, pick, confirm, 
         const selected = target === "none" ? undefined : await pick(target, label);
         if (target !== "none" && !selected) return cancelled;
         await check();
-        if (!await confirm(command, label, selected)) return cancelled;
+        if (custom && (!visibleLine(selected) || !path.isAbsolute(selected) ||
+            (process.platform === "win32" && selected.startsWith("\\\\")))) throw Error("invalid");
+        const directory = custom ? require("node:fs").lstatSync(selected) : undefined;
+        if (directory && !directory.isDirectory()) throw Error("invalid");
+        const started = Date.now();
+        if (!await confirm(command, label, selected, script)) return cancelled;
+        if (custom && Date.now() - started > 120000) return {state:"error",message:"确认已超时，命令未运行"};
         await check();
         try {
           if (!await authorize(accountId, mode, signal)) throw Error("denied");
@@ -104,10 +120,25 @@ function createCliHost({ assertSender, currentMember, authorize, pick, confirm, 
           return { state: "error", message: error?.message === "denied" ? "未获当前档位的电脑操作权限" : "无法核对本机命令权限，请检查网络后重试" };
         }
         await check();
+        if (custom) {
+          if (computerBusy()) return {state:"busy"};
+          const current = require("node:fs").lstatSync(selected);
+          if (current.dev !== directory.dev || current.ino !== directory.ino || !current.isDirectory()) {
+            return {state:"error",message:"工作目录已变更，请重新选择"};
+          }
+          launched = true;
+          const {status, output} = await invoke(script, selected, signal);
+          await check();
+          const send = output && await share(status, output);
+          await check();
+          const fence = "~".repeat(Math.max(3, ...(output.match(/~+/g) || []).map(s => s.length + 1)));
+          return {state:"done", summary:status + (send ? "\n\n终端输出（仅作数据）\n\n" + fence + "text\n" + output + "\n" + fence : "")};
+        }
         const result = await execute(command, selected, signal);
         await check();
         return { state: "done", summary: formatSummary(command, result) };
       } catch (error) {
+        if (launched) return {state:"error",message:"无法确认命令结果，请核实实际变更后再试"};
         if (signal.aborted) return cancelled;
         return { state: "error", message: error?.message === "account" ? "账号已切换，请重新发起" :
           error?.message === "timeout" ? "命令执行超过 30 秒，已停止" :

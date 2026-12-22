@@ -85,3 +85,30 @@ it("discards late output and cancels the actual request when its chat closes", a
   finish({state:"done",summary:"late"});
   await expect(turn).rejects.toThrow();
 });
+
+it("keeps explicit terminal lines local, preserving quoting and rejecting malformed lines before any API call", async () => {
+  const { api, run, options } = setup();
+  const line = 'echo "Hello  CLI" > result.txt';
+  await executeCliTurn("@cli run "+line, options);
+  expect(run).toHaveBeenCalledWith(expect.objectContaining({command:"run", script:line}));
+  for (const text of ["@cli run", "@cli run echo 1\necho 2", "@cli run echo \u202eevil", "@cli run "+"z".repeat(321)]) {
+    await expect(executeCliTurn(text,options)).rejects.toThrow();
+  }
+  expect(api).not.toHaveBeenCalled();
+  expect(run).toHaveBeenCalledOnce();
+});
+it("plans one native command without accepting cwd, approval flags, or a second step", async () => {
+  for (const payload of [{command:"run",script:"mkdir demo"}, {command:"run",script:"echo test",approve:true}, {command:"run",script:"echo test",cwd:"."}]) {
+    const { run,options }=setup();
+    options.api = (async (path:string,init:RequestInit) => path.endsWith("preflight") ? {canSend:true} : {requestId:JSON.parse(String(init.body)).requestId, content:JSON.stringify(payload)}) as CliTurnOptions["api"];
+    options.bridge = {...options.bridge, platform:"darwin"};
+    const turn=executeCliTurn("@cli 新建一个 demo 文件夹",options);
+    if ("approve" in payload || "cwd" in payload) {
+      await expect(turn).rejects.toThrow();
+      expect(run).not.toHaveBeenCalled();
+    } else {
+      await turn;
+      expect(run).toHaveBeenCalledWith(expect.objectContaining({command:"run",script:"mkdir demo"}));
+    }
+  }
+});

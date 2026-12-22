@@ -93,7 +93,7 @@ const PRIVACY_PANES = Object.freeze({
   screenRecording: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture",
 });
 
-function registerComputerAgentIpc({ ipcMain, getMainWindow, assertMainRendererEvent }) {
+function registerComputerAgentIpc({ ipcMain, getMainWindow, assertMainRendererEvent, cliActive = () => false }) {
   let controller = null;
 
   function mainWindow() {
@@ -172,6 +172,7 @@ function registerComputerAgentIpc({ ipcMain, getMainWindow, assertMainRendererEv
 
   ipcMain.handle("computer-agent:consent", async (event, input) => {
     assertMainRendererEvent(event);
+    if (cliActive()) return {ok:false, error:{code:"busy",message:"请先结束本机命令"}};
     return controllerFor().consent(input);
   });
   ipcMain.handle("computer-agent:observe", async (event) => {
@@ -188,6 +189,7 @@ function registerComputerAgentIpc({ ipcMain, getMainWindow, assertMainRendererEv
   });
 
   return Object.freeze({
+    isActive: () => Boolean(controller?.isActive()),
     /** Emergency stop (logout, window closed, lock screen, quit). */
     stop: (reason) => (controller ? controller.stop(reason) : Promise.resolve({ ok: true, value: { stopped: true } })),
   });

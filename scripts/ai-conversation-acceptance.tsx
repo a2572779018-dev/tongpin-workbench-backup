@@ -228,7 +228,7 @@ window.fetch = async (target, init) => {
   if (url.pathname === "/api/ai/chat/stream") {
     if (parameters.has("cli") && body.conversationId === "a" && body.messages?.at(-1)?.content.includes("这些空间够用吗") &&
         body.messages.some((item: { role: string; content: string }) => item.role === "assistant" && item.content.includes("磁盘可用")) &&
-        !JSON.stringify(body.messages).includes("3 行")) {
+        !/3 行|share-result|private-result/.test(JSON.stringify(body.messages))) {
       record("cli-followup-context-ok");
     }
     record(`stream:${body.conversationId}:${body.mode}:${body.requestId}:retry=${body.retryOf ?? "none"}:attachments=${(body.attachments ?? []).map((item: { name: string }) => item.name).join(",")}`);
@@ -255,6 +255,9 @@ window.fetch = async (target, init) => {
   }
   if (url.pathname === "/api/ai/chat") {
     record(`chat:${body.outputFormat}:${body.conversationId}:${body.mode}:${body.projectContext ?? "none"}`);
+    if (parameters.has("cli") && body.messages?.[0]?.content.includes("请显示测试用的分享结果")) {
+      return Response.json({ requestId:body.requestId, content:JSON.stringify({command:"run",script:"echo share-result"}), model:"synthetic", quota });
+    }
     if (parameters.has("cli") && body.outputFormat === "text" && body.messages?.[0]?.content.includes("帮我查磁盘空间")) {
       if (new Headers(init?.headers).get("X-Tongpin-Account") !== account) throw Error("Wrong account");
       return Response.json({ requestId: body.requestId, content: '{"command":"disk"}', model: "synthetic", quota });

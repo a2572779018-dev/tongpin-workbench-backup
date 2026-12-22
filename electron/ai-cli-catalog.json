@@ -3,5 +3,6 @@
   "system": { "label": "查看系统、处理器和内存", "target": "none" },
   "count":  { "label": "统计文本文件行数和字节数", "target": "file" },
   "sha256": { "label": "查看文件 SHA-256 校验值", "target": "file" },
-  "folder": { "label": "统计文件夹第一层的文件和子目录数量", "target": "folder" }
+  "folder": { "label": "统计文件夹第一层的文件和子目录数量", "target": "folder" },
+  "run":    { "label": "运行自定义命令", "target": "folder" }
 }
