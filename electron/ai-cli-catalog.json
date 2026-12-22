@@ -1,0 +1,7 @@
+{
+  "disk":   { "label": "查看主目录所在磁盘空间", "target": "none" },
+  "system": { "label": "查看系统、处理器和内存", "target": "none" },
+  "count":  { "label": "统计文本文件行数和字节数", "target": "file" },
+  "sha256": { "label": "查看文件 SHA-256 校验值", "target": "file" },
+  "folder": { "label": "统计文件夹第一层的文件和子目录数量", "target": "folder" }
+}

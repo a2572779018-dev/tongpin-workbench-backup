@@ -7,6 +7,7 @@ export const TOOL_MENTIONS = [
   { id: "video", name: "生成视频" },
   { id: "ppt", name: "生成 PPT" },
   { id: "computer", name: "控制电脑" },
+  { id: "cli", name: "本机命令" },
 ] as const;
 export type ToolMentionId = typeof TOOL_MENTIONS[number]["id"];
 const TOOL_MENTION_IDS = TOOL_MENTIONS.map(item => item.id) as ToolMentionId[];
@@ -54,7 +55,7 @@ export function mentionedToolIds(text: string): ToolMentionId[] {
   );
 }
 
-export type NaturalGenerationToolId = Exclude<ToolMentionId, "computer">;
+export type NaturalGenerationToolId = Exclude<ToolMentionId, "computer" | "cli">;
 
 /**
  * Conservative natural-language routing for generation tools. This only
@@ -76,7 +77,7 @@ export function resolveToolIntent(text: string): { mentionedTools: ToolMentionId
 
 export function draftsWithoutComputerRequests(drafts: Record<string, string>) {
   return Object.fromEntries(Object.entries(drafts).filter(
-    ([, value]) => !mentionedToolIds(value).includes("computer"),
+    ([, value]) => !mentionedToolIds(value).some(id => id === "computer" || id === "cli"),
   ));
 }
 /** A member's own adopted skill (`@my-xxxxxx`); the server resolves it for that member only. */

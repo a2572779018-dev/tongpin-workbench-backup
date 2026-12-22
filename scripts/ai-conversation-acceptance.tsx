@@ -18,7 +18,7 @@ const pixel = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAw
 const user = { id: account, name: "隔离验收", email: "test@example.invalid", role: "member", status: "active" } as User;
 const quota = { limitTokens: 1000000, remainingTokens: 999900, usedTokens: 100, reservedTokens: 0, inputTokens: 50, outputTokens: 50 };
 const imageEdit = parameters.has("imageEdit");
-const status = { configured: true, accessGranted: true, imageEnabled: true, imageQuotaTokens: 120, imageEditTiers: imageEdit ? ["deep"] : [], visionEnabled: !imageEdit, webSearchEnabled: false, quota, defaultMode: "quick" };
+const status = { ...(parameters.has("cli") ? {computerTiers:["deep"]} : {}), configured: true, accessGranted: true, imageEnabled: true, imageQuotaTokens: 120, imageEditTiers: imageEdit ? ["deep"] : [], visionEnabled: !imageEdit, webSearchEnabled: false, quota, defaultMode: "quick" };
 let snapshot: AiWorkspaceSnapshot = JSON.parse(localStorage.getItem(storageKey) ?? "null") ?? { revision: 1, schemaVersion: 1, updatedAt: new Date().toISOString(), state: { ...serializeWorkspace(hydrateWorkspace(null)), mode: "deep" as const, activeConversationId: "a", activeProjectId: "project-a", projects: [{ id: "project-a", title: "A 项目", timeLabel: "", instructions: "A immutable project instructions" }], conversations: [{ id: "a", title: "A 异步任务", projectId: "project-a", timeLabel: "", messages: [] }, { id: "b", title: "B 编辑中", timeLabel: "", messages: [] }, { id: "c", title: "C 后台视频", timeLabel: "", messages: [{ id: "video-c-reply", role: "assistant", content: "视频生成任务", artifactId: "video-c", status: "ready", time: "" }] }], artifacts: [{ id: "video-c", conversationId: "c", title: "隔离合成视频", kind: "视频", summary: "仅验证后台状态", updatedLabel: "", sections: [], data: { videoJobId: "fixture-video-c", videoStatus: "processing" } }], drafts: { a: "@image 生成一只橘猫", b: "B 的草稿不能丢" }, draftAttachments: { b: [{ id: "b-ref", name: "B.txt", mimeType: "text/plain", content: "B 的参考不能串入 A" }] } } };
 const videoCreatedAt = Number(localStorage.getItem(`${storageKey}:video-start`) ?? (parameters.has("readyVideo") ? Date.now() - 10_000 : Date.now()));
 localStorage.setItem(`${storageKey}:video-start`, String(videoCreatedAt));
@@ -226,6 +226,11 @@ window.fetch = async (target, init) => {
     return Response.json({ canSend: true, quota, budget: { inputTokens: 20, maxOutputTokens: 1000, searchInputReserve: 0 } });
   }
   if (url.pathname === "/api/ai/chat/stream") {
+    if (parameters.has("cli") && body.conversationId === "a" && body.messages?.at(-1)?.content.includes("这些空间够用吗") &&
+        body.messages.some((item: { role: string; content: string }) => item.role === "assistant" && item.content.includes("磁盘可用")) &&
+        !JSON.stringify(body.messages).includes("3 行")) {
+      record("cli-followup-context-ok");
+    }
     record(`stream:${body.conversationId}:${body.mode}:${body.requestId}:retry=${body.retryOf ?? "none"}:attachments=${(body.attachments ?? []).map((item: { name: string }) => item.name).join(",")}`);
     record(`stream-attachments:${attachmentEvidence(body)}`);
     const encoder = new TextEncoder();
@@ -250,6 +255,10 @@ window.fetch = async (target, init) => {
   }
   if (url.pathname === "/api/ai/chat") {
     record(`chat:${body.outputFormat}:${body.conversationId}:${body.mode}:${body.projectContext ?? "none"}`);
+    if (parameters.has("cli") && body.outputFormat === "text" && body.messages?.[0]?.content.includes("帮我查磁盘空间")) {
+      if (new Headers(init?.headers).get("X-Tongpin-Account") !== account) throw Error("Wrong account");
+      return Response.json({ requestId: body.requestId, content: '{"command":"disk"}', model: "synthetic", quota });
+    }
     if (body.outputFormat === "image_plan" || body.outputFormat === "video_plan") {
       throw Error("Fixture forbids legacy image/video planner POST");
     }

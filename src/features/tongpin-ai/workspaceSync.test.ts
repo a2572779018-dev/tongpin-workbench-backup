@@ -204,3 +204,9 @@ describe("workspace save transport budget", () => {
     expect(queue.isDirty()).toBe(false);
   });
 });
+
+it("redacts pending local command drafts on cross-conversation saves without removing in-memory edits", () => {
+  const original = { ...state(), drafts: { a:"@cli sensitive text", b:"ordinary", c:"@computer other" } };
+  expect(workspaceStateForServer(original, []).drafts).toEqual({ b:"ordinary" });
+  expect(original.drafts.a).toBe("@cli sensitive text");
+});

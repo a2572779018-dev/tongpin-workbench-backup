@@ -15,6 +15,7 @@ import {
   Search,
   Sparkles,
   Telescope,
+  Terminal,
   Video,
   Workflow,
 } from "lucide-react";
@@ -44,6 +45,7 @@ const BASE_ICONS = {
   video: Video,
   presentation: Presentation,
   computer: MonitorCog,
+  cli: Terminal,
 } as const;
 
 interface SkillMarketplaceProps {

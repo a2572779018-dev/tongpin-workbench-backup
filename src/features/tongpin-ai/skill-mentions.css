@@ -6,3 +6,10 @@
 .tp-ai-skill-mentions small { color:#776e5c; }
 .tp-ai-skill-mentions p { padding:8px 12px; }
 .tp-ai-computer-input-warning { margin:4px 6px 0; color:#8b4b21; font-size:12px; line-height:1.45; }
+
+.tp-ai-cli-actions, .tp-ai-cli-progress { display:flex; align-items:center; gap:6px; padding:8px 14px; }
+.tp-ai-cli-actions { flex-wrap:wrap; max-height:120px; overflow:auto; }
+.tp-ai-cli-actions button, .tp-ai-cli-progress button { font-size:13px; color:inherit; background:#f7f2e6; border:1px solid #d3c7a9; border-radius:9px; padding:5px 9px; }
+.tp-ai-cli-actions button:hover, .tp-ai-cli-progress button:hover { background:#f5e9b5; }
+.tp-ai-page .tp-ai-composer.tp-ai-cli-progress { display:flex; flex-direction:row; min-height:56px; }
+.tp-ai-cli-progress span { flex:1; }

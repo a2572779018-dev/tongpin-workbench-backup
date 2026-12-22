@@ -16,7 +16,7 @@ import { MemberMemoryNavEntry } from "./MemberMemoryNavEntry";
 import { ArtifactPreview } from "./ArtifactPreview";
 import { documentAttachments, extractAttachment, validateAttachments, workspaceAttachment } from "./attachments";
 import { buildChatRequest } from "./chatRequests";
-import { mentionedCapabilityRequest } from "./skillMentions";
+import { mentionedCapabilityRequest, mentionedToolIds } from "./skillMentions";
 import { toolAttachmentContext } from "./attachmentContext";
 import { generatedMediaForFollowup, generatedMediaForMixedFollowup, readGeneratedMedia } from "./generatedMediaContext";
 import { mediaCacheScope } from "./mediaCache";
@@ -176,6 +176,7 @@ export function TongpinAIWorkspaceV2({ user, initial, status, persona }: {
   const persistDraft = useCallback(async (id: string): Promise<boolean> => {
     const old = cacheRef.current[id];
     if (!old || old.draft === old.persistedDraft) return true;
+    if (mentionedToolIds(old.draft).includes("cli")) return true;
     const value = old.draft;
     const mutationId = crypto.randomUUID();
     try {

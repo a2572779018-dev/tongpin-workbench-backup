@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useAuth } from "../auth/AuthContext";
 import { ApiRequestError } from "../lib/api";
 import { readAiChatStream } from "../lib/aiRunStream";
+import { getAiCliBridge } from "../lib/aiCliBridge";
 import { getComputerUseBridge } from "../lib/computerUseBridge";
 import { shouldRecoverReply, waitForReply } from "../features/tongpin-ai/waitForReply";
 import { useAiAvailability } from "../features/tongpin-ai/useAiAvailability";
@@ -26,6 +27,7 @@ import { computerOperationIntent } from "../../shared/computerAgent";
 import { documentAttachments, ensureAttachmentWorkspaceCapacity, extractAttachment, workspaceAttachment, validateAttachments, WorkspaceCapacityError } from "../features/tongpin-ai/attachments";
 import { selectSkill } from "../features/tongpin-ai/skills";
 import { assertGeneratedMediaCapacity, toolAttachmentContext } from "../features/tongpin-ai/attachmentContext";
+import { executeCliTurn, isDirectCommand } from "../features/tongpin-ai/cliTurn";
 import { draftsWithoutComputerRequests, mentionedCapabilityRequest } from "../features/tongpin-ai/skillMentions";
 import { computerUseConversationRequestMessage } from "../features/tongpin-ai/computerUseFlow";
 import { ComputerRunPanel } from "../features/tongpin-ai/ComputerRunPanel";
@@ -622,6 +624,54 @@ function TongpinAIWorkspace({ user, initialSnapshot, initialStatus, persona, onP
       pendingGenerationRef.current,
       typingRef.current,
     );
+  }
+
+  async function runCli(prompt: string, signal: AbortSignal, onProgress: (text: string) => void) {
+    const bridge = getAiCliBridge();
+    if (!bridge) throw Error("本机命令仅在同频桌面端可用");
+    if (!aiStatus || !serviceConnected || connectionError) throw Error("请先恢复同频 AI 连接");
+    if (!isDirectCommand(prompt) && (quotaInsufficient || availabilityBlocked)) throw Error("当前无法使用 AI 规划，请从 @cli 选择命令");
+    const tierBlock = computerTierNotice(aiStatus.computerTiers ?? [], mode);
+    if (tierBlock) throw Error(tierBlock);
+    if (conversationBusy(activeConversationId) || computerRequest || persistence.status === "conflict" || persistence.status === "error") {
+      throw Error("请先完成当前任务并恢复对话同步");
+    }
+    const conversationId = requestConversationId();
+    const result = await executeCliTurn(prompt, {
+      bridge, api, accountId: user.id, conversationId, mode, signal, onProgress,
+      onQuota: quota => {
+        statusGenerationRef.current += 1;
+        setAiStatus(current => current ? { ...current, quota } : current);
+      },
+    });
+    const latest = workspaceRef.current;
+    if (!mountedRef.current || signal.aborted || latest.view !== "chat" ||
+        latest.activeConversationId !== activeConversationId || latest.activeProjectId !== activeProjectId ||
+        latest.drafts[draftKey] !== prompt || deletingConversationRef.current.has(conversationId)) return;
+    if (!result) { showAnnouncement("已取消本机命令"); return; }
+    const owner = latest.conversations.find(item => item.id === conversationId);
+    if (activeConversationId && !owner) return;
+    const time = currentTimeLabel();
+    const turn: TongpinAIConversation = {
+      ...(owner ?? { id: conversationId, projectId: activeProject?.id, title: result.label }),
+      timeLabel: "刚刚",
+      messages: [
+        ...(owner?.messages ?? []),
+        { id: createLocalId("user"), role: "user", time, content: "@cli " + result.label },
+        { id: createLocalId("assistant"), role: "assistant", status: "ready", time,
+          content: "本机命令 \`tongpin-cli " + result.command + "\`\n\n" + result.summary },
+      ],
+    };
+    const next = withPreparedChatSend({ ...persistentStateRef.current, conversations: latest.conversations,
+      drafts: latest.drafts, draftAttachments: latest.draftAttachments, videoDraftSettings: latest.videoDraftSettings,
+    }, turn, draftKey);
+    setConversations(next.conversations);
+    setDrafts(next.drafts);
+    setActiveConversationId(conversationId);
+    draftConversationIdsRef.current.delete(draftKey);
+    setArtifactOpen(false);
+    // Same V1 queue as ordinary messages. Failed saves retain the visible result for retry.
+    void persistenceRef.current.saveNow(next);
   }
 
   function appendComputerResult(conversationId: string, content: string) {
@@ -2508,6 +2558,7 @@ function TongpinAIWorkspace({ user, initialSnapshot, initialStatus, persona, onP
           onSelectGeneratedImage={selectGeneratedImageForVideo}
           onCancelGeneratedImageSelection={cancelGeneratedImageSelection}
           videoDispatchRequest={activeVideoDispatchRequest}
+          onRunCli={getAiCliBridge() ? runCli : undefined}
           computerAvailable={computerBridgeAvailable}
           computerRequest={computerRequest ? { id: computerRequest.id, originalPrompt: computerRequest.originalPrompt } : undefined}
           onOpenComputer={beginComputerUse}

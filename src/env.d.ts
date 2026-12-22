@@ -17,6 +17,7 @@ interface DesktopSessionBridge {
     app: string;
     electron: string;
   };
+  aiCli?: import("./features/tongpin-ai/cliTurn").CliBridge;
   computerUse?: import("../shared/computerUse").ComputerUseBridge;
   microphone?: import("../shared/aiVoice").MicrophoneBridge;
   session: {

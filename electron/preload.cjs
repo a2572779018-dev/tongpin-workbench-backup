@@ -7,6 +7,10 @@ contextBridge.exposeInMainWorld("tongpin", {
     app: ipcRenderer.sendSync("desktop:get-app-version"),
     electron: process.versions.electron,
   },
+  aiCli: Object.freeze({
+    run: (input) => ipcRenderer.invoke("ai-cli:run", input),
+    cancel: (id) => ipcRenderer.invoke("ai-cli:cancel", id),
+  }),
   computerUse: Object.freeze({
     probe: () => ipcRenderer.invoke("computer-use:probe"),
     startSession: () => ipcRenderer.invoke("computer-use:start-session"),

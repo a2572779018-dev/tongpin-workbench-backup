@@ -1,5 +1,7 @@
 import { AI_WORKSPACE_FEATURES, type AiWorkspaceSaveRequest, type AiWorkspaceSnapshot, type AiWorkspaceState } from "../../../shared/aiWorkspace";
 
+import { draftsWithoutComputerRequests } from "./skillMentions";
+
 export type WorkspaceSyncStatus = "saved" | "saving" | "error" | "conflict";
 export class WorkspaceConflictError extends Error {}
 
@@ -18,6 +20,9 @@ function errorCode(error: unknown): string | undefined {
  * optional reply `process` record only to a server that advertises it; the
  * page keeps showing it locally either way. Unchanged input is returned as is. */
 export function workspaceStateForServer(input: AiWorkspaceState, features: readonly string[] | undefined): AiWorkspaceState {
+  // saveNow can include other conversations' live (unfiltered) drafts.
+  const drafts = draftsWithoutComputerRequests(input.drafts);
+  if (Object.keys(drafts).length !== Object.keys(input.drafts).length) input = { ...input, drafts };
   // "typing" is the local typewriter playback of a reply already received: never saved.
   const state = input.conversations.some(conversation => conversation.messages.some(message => message.status === "typing"))
     ? { ...input, conversations: input.conversations.map(conversation => conversation.messages.some(message => message.status === "typing")

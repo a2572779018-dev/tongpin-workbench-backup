@@ -42,6 +42,7 @@ const {
   validateLoraExplorerUrl,
 } = require("./lora-explorer-policy.cjs");
 const { createAiSourceOpener } = require("./ai-source-policy.cjs");
+const { createCliHost, verifyCliAccess } = require("./ai-cli-host.cjs");
 const { createAiFileSaver } = require("./ai-file-save.cjs");
 const {
   normalizeDesktopNoticeAction,
@@ -101,6 +102,15 @@ const openSquillaRouter = createOpenSquillaRouterHost(resolveOpenSquillaRouterPa
 
 const isDevelopment =
   !app.isPackaged && Boolean(process.env.VITE_DEV_SERVER_URL);
+// Only the separately named local CLI candidate opts into its own profile.
+const isCliPreview = app.isPackaged && require("../package.json").name === "tongpin-ai-cli-preview";
+const cliPreviewName = "同频 CLI 预览";
+if (isCliPreview) {
+  const profile = path.join(app.getPath("appData"), cliPreviewName);
+  fs.mkdirSync(profile, { recursive: true, mode: 0o700 });
+  app.setPath("userData", profile);
+  app.setPath("sessionData", profile);
+}
 const isMac = process.platform === "darwin";
 const isWindows = process.platform === "win32";
 const QUICK_CORNER_SIDE = isWindows ? "left" : "right";
@@ -157,6 +167,31 @@ let relationshipWindowCloseApproved = false;
 let relationshipQuitIntent = false;
 let computerUseController = null;
 let computerAgent = null;
+const aiCli = createCliHost({
+  assertSender: assertMainRendererEvent,
+  currentMember: async () => {
+    const session = (await readSecureSession())?.session;
+    return session?.user?.role === "member" && session.accessToken && session.refreshToken ? session.user.id : null;
+  },
+  authorize: async (accountId, mode, signal) => verifyCliAccess({
+    session: (await readSecureSession())?.session, accountId, mode, signal,
+    apiUrl: getApiUrl(), fetchImpl: (...args) => net.fetch(...args),
+  }),
+  pick: async (target, label) => {
+    const result = await dialog.showOpenDialog(mainWindow, {
+      title: label, properties: [target === "file" ? "openFile" : "openDirectory"],
+    });
+    return result.canceled ? null : result.filePaths[0];
+  },
+  confirm: async (command, label, selected) => {
+    const result = await dialog.showMessageBox(mainWindow, {
+      type: "question", title: "同频 AI · 本机命令", message: label,
+      detail: ["tongpin-cli " + command, selected, "只读执行。结果将同步到当前对话，文件内容与路径保留在本机。"].filter(Boolean).join("\n\n"),
+      buttons: ["取消", "执行并返回结果"], defaultId: 0, cancelId: 0, noLink: true,
+    });
+    return result.response === 1;
+  },
+});
 const pendingRelationshipFlushRequests = new Map();
 
 function prepareSameVolumeUpdaterTemp() {
@@ -249,6 +284,7 @@ function requestSilentInstallIfEligible(now = new Date()) {
 app.on("before-quit", () => {
   relationshipQuitIntent = true;
   void computerUseController?.shutdown();
+  aiCli.cancel();
   void computerAgent?.stop("window_closed");
   void openSquillaRouter.dispose();
   if (process.platform !== "win32") return;
@@ -1326,6 +1362,10 @@ async function createWindow() {
     },
   });
 
+  mainWindow.webContents.on("did-start-navigation", ({ isMainFrame, isSameDocument }) => {
+    if (isMainFrame && !isSameDocument) aiCli.cancel();
+  });
+  mainWindow.webContents.on("render-process-gone", () => aiCli.cancel());
   mainWindow.once("ready-to-show", () => mainWindow.show());
   if (!isMac) mainWindow.setMenuBarVisibility(false);
   const sendMaximizedState = () => {
@@ -1376,6 +1416,7 @@ async function createWindow() {
     const closingComputerUseController = computerUseController;
     computerUseController = null;
     void closingComputerUseController?.shutdown();
+    aiCli.cancel();
     void computerAgent?.stop("window_closed");
     resetRelationshipGraphScope();
     mainWindow = null;
@@ -1435,6 +1476,11 @@ function registerDesktopIpc() {
     event.returnValue = app.getVersion();
   });
 
+  ipcMain.handle("ai-cli:run", (event, input) => aiCli.run(event, input));
+  ipcMain.handle("ai-cli:cancel", (event, id) => {
+    assertMainRendererEvent(event);
+    if (typeof id === "string") aiCli.cancel(id);
+  });
   computerAgent = registerComputerAgentIpc({ ipcMain, getMainWindow: () => mainWindow, assertMainRendererEvent });
   ipcMain.handle("computer-use:probe", async (event) => {
     assertMainRendererEvent(event);
@@ -1711,6 +1757,7 @@ function registerDesktopIpc() {
         (sameMemberIdentity || activeGraphContinuesSameMember),
     );
     if (!continuingMemberIdentity) {
+      aiCli.cancel();
       resetRelationshipGraphScope({ sessionChanged: true });
     }
     await persistSecureSessionWithMemoryFallback({
@@ -1762,6 +1809,7 @@ function registerDesktopIpc() {
 
   ipcMain.handle("session:clear", async (event) => {
     assertMainRendererEvent(event);
+    aiCli.cancel();
     const scopeToFlush = activeRelationshipGraphScope;
     const graphFlushed = await requestRelationshipRendererFlush();
     if (!graphFlushed) {
@@ -2041,7 +2089,7 @@ function registerDesktopIpc() {
 }
 
 function configureUpdater() {
-  if (isDevelopment || !app.isPackaged) return;
+  if (isDevelopment || !app.isPackaged || isCliPreview) return;
 
   autoUpdater.autoDownload = true;
   autoUpdater.autoInstallOnAppQuit = true;
@@ -2241,14 +2289,14 @@ function configureSystemResumeBridge() {
   powerMonitor.on("unlock-screen", sendResume);
 }
 
-app.setName(isQuickTaskPreview ? "同频快捷待办预览" : "同频");
+app.setName(isQuickTaskPreview ? "同频快捷待办预览" : isCliPreview ? cliPreviewName : "同频");
 if (process.platform === "win32") {
   app.setAppUserModelId("com.tongpin.workbench");
 }
 // LimeZu's office art credit lives here (see about-panel-options.cjs) rather
 // than in the office panel's own UI.
 app.setAboutPanelOptions(buildAboutPanelOptions({
-  applicationName: isQuickTaskPreview ? "同频快捷待办预览" : "同频",
+  applicationName: isQuickTaskPreview ? "同频快捷待办预览" : isCliPreview ? cliPreviewName : "同频",
   applicationVersion: app.getVersion(),
 }));
 
@@ -2277,7 +2325,7 @@ app.whenReady().then(async () => {
     startQuickCornerPolling();
   }
   configureUpdater();
-  if (!isDevelopment && app.isPackaged) {
+  if (!isDevelopment && app.isPackaged && !isCliPreview) {
     schedulePersistedInstallFailureNotice();
   }
 

@@ -65,6 +65,7 @@ import { videoReferencesFromAttachments, type LocalVideoReferenceImage } from ".
 import { VoiceInputControl, useVoiceAutoRead, useVoiceTranscriptInsert } from "./voice/VoiceInputControl";
 import { VoiceCallButton, VoiceCallPanel, type VoiceCallTurnResult } from "./voice/call/VoiceCallPanel";
 import "./skill-mentions.css";
+import { cliCommands, cliText, isDirectCommand } from "./cliTurn";
 
 const EMPTY_PROJECT_DOCUMENTS: AiWorkspaceDocument[] = [];
 const EMPTY_SUPPLEMENTS: readonly SteerBubble[] = [];
@@ -143,6 +144,7 @@ interface ChatWorkspaceProps {
   onSelectGeneratedImage?: (artifactId: string, assetId: string) => Promise<boolean>;
   onCancelGeneratedImageSelection?: (artifactId: string) => Promise<void>;
   videoDispatchRequest?: { id: string; prompt: string; request?: VideoChatRequest };
+  onRunCli?: (draft: string, signal: AbortSignal, progress: (status: string) => void) => Promise<void>;
   computerAvailable?: boolean;
   computerRequest?: { id: string; originalPrompt: string };
   onOpenComputer?: (prompt: string) => void;
@@ -240,6 +242,7 @@ export function ChatWorkspace({
   onSelectGeneratedImage,
   onCancelGeneratedImageSelection,
   videoDispatchRequest,
+  onRunCli,
   computerAvailable = false,
   computerRequest,
   onOpenComputer,
@@ -265,12 +268,12 @@ export function ChatWorkspace({
     // paths; only generation / computer tools are withheld there.
     ...(textOnly ? [] : TOOL_MENTIONS).map(tool => ({
       ...tool,
-      available: tool.id !== "computer" || computerAvailable,
+      available: tool.id === "cli" ? Boolean(onRunCli) : tool.id !== "computer" || computerAvailable,
     })),
   ].filter(s => `${s.id} ${s.name}`.toLowerCase().includes(mention.query)) : [];
   function trackMention(value: string, caret: number) { setMention(activeSkillMention(value, caret)); setMentionIndex(0); }
   function chooseMention(id: string) {
-    if (!mention || videoBusy || (id === "computer" && !computerAvailable)) return;
+    if (!mention || videoBusy || (id === "cli" && !onRunCli) || (id === "computer" && !computerAvailable)) return;
     const next = insertSkillMention(draft, mention, id);
     onDraftChange(next.text); setMention(undefined);
     requestAnimationFrame(() => { composerRef.current?.focus(); composerRef.current?.setSelectionRange(next.caret, next.caret); });
@@ -410,6 +413,21 @@ export function ChatWorkspace({
   }, [conversationId, messages, visibleCount]);
   const capabilityUnavailable = composerTool === "image" ? !imageEnabled : webSearch && !webSearchEnabled;
   const imageReferencesAllowed = !attachments.length || imageEditEnabled && attachments.every(item => item.media?.kind === "image");
+  const cliMentioned = mentionedToolIds(draft).includes("cli");
+  const cliRun = useRef<AbortController | null>(null);
+  const [cliProgress, setCliProgress] = useState("");
+  function stopCli() {
+    cliRun.current?.abort();
+    cliRun.current = null;
+    setCliProgress("");
+  }
+  useLayoutEffect(() => {
+    setCliProgress("");
+    return () => {
+      cliRun.current?.abort();
+      cliRun.current = null;
+    };
+  }, [viewerId, conversationId, projectId, mode, draft, responding]);
   const computerMentioned = mentionedToolIds(draft).includes("computer");
   const openVideoComposer = useCallback((initial?: VideoChatRequest) => {
     const { attachments: currentAttachments, onComposerToolChange: changeComposerTool, onWebSearchChange: changeWebSearch } = videoComposerContextRef.current;
@@ -656,7 +674,7 @@ export function ChatWorkspace({
   const canStopWithEscape = responding && Boolean(onStop) && !computerRequest;
   // Steer: typing never touches the running task; text turns the spinner back into a send button.
   const steerAvailable = Boolean(onSteer) && !computerRequest && !videoOpen && !videoBusy;
-  const sendMode = composerSendMode({ responding, draft, steerAvailable });
+  const sendMode = composerSendMode({ responding, draft, steerAvailable: steerAvailable && !cliMentioned });
   const escapeStops = escapeStopsReply({ canStop: canStopWithEscape, draft });
   useEffect(() => {
     if (!canStopWithEscape) return;
@@ -737,6 +755,31 @@ export function ChatWorkspace({
   });
   function submitMessage(event?: FormEvent<HTMLFormElement>) {
     event?.preventDefault();
+    if (cliRun.current) return;
+    if (cliMentioned) {
+      if (responding || checkingQuota || imagePlanning || readingFiles || fileReadingRef.current || videoBusy) return;
+      if (textOnly || !onRunCli) { setFileError("当前对话不支持本机命令"); return; }
+      if (callActive || videoOpen || composerTool !== "text" || mentionedToolIds(draft).length !== 1) {
+        setFileError("请在文字对话中单独使用 @cli"); return;
+      }
+      if (attachments.length) { setFileError("请移除聊天附件，执行时从本机选取文件"); return; }
+      if (!cliText(draft)) { setFileError("请选择命令或描述要做的事"); return; }
+      setMenu(null); setMention(undefined); setFileError("");
+      followResponseRef.current = true;
+      const controller = new AbortController();
+      cliRun.current = controller;
+      setCliProgress("正在准备本机命令…");
+      void onRunCli(draft, controller.signal, setCliProgress).catch(error => {
+        if (!controller.signal.aborted) setFileError(error instanceof Error ? error.message : "本机命令未完成");
+      }).finally(() => {
+        if (cliRun.current === controller) {
+          cliRun.current = null;
+          setCliProgress("");
+          requestAnimationFrame(() => composerRef.current?.focus());
+        }
+      });
+      return;
+    }
     if (responding) {
       // A supplement joins the running task; it never stops or replaces it.
       if (sendMode === "steer" && onSteer?.(draft.trim())) { onDraftChange(""); setMention(undefined); followResponseRef.current = true; }
@@ -822,7 +865,7 @@ export function ChatWorkspace({
   }
   async function addFiles(files: File[]) {
     if (!files.length || !onAddFiles || fileReadingRef.current) return;
-    if (responding || videoBusy) { setFileError("此对话任务正在进行，请稍后添加附件。"); return; }
+    if (cliRun.current || responding || videoBusy) { setFileError("此对话任务正在进行，请稍后添加附件。"); return; }
     if (videoOpen) { setFileError("请把参考图片拖入视频设置中的参考图区。"); return; }
     if (composerTool === "image" && !imageEditEnabled) { setFileError("当前档位尚未配置参考图编辑，未上传文件。"); return; }
     if (composerTool === "image" && files.some(file => !/\.(?:png|jpe?g|webp)$/i.test(file.name))) { setFileError("图片生成只接受 PNG、JPEG 或 WebP 参考图。"); return; }
@@ -1019,7 +1062,11 @@ export function ChatWorkspace({
           {callActive ? (
             <VoiceCallPanel messages={callMessages} mode={mode} onModeChange={onModeChange} composerNotice={fileError} onSubmitTurn={submitSpokenTurn} onStopReply={onStop} onClose={closeCall} />
           ) : null}
-          {computerRequest && computerPanel ? computerPanel : computerRequest ? <p className="tp-ai-copy-error" role="alert">电脑操作执行器未接入，已停止流程。</p> : callActive ? null : (
+          {cliProgress ? <div className="tp-ai-composer tp-ai-cli-progress" role="status">
+            <LoaderCircle className="is-spinning" size={16} aria-hidden="true" />
+            <span>{cliProgress}</span>
+            <button type="button" onClick={stopCli}>取消</button>
+          </div> : computerRequest && computerPanel ? computerPanel : computerRequest ? <p className="tp-ai-copy-error" role="alert">电脑操作执行器未接入，已停止流程。</p> : callActive ? null : (
           <form className="tp-ai-composer" onSubmit={submitMessage}>
             {videoOpen && onSubmitVideo && onPlanTool ? <AiVideoComposer ref={videoComposerRef} tier={mode} initialRequest={videoInitial} initialReferenceImages={videoAttachmentReferences} prompt={draft} onPlan={request => onPlanTool("video", request.prompt, request)} onSubmit={onSubmitVideo} onSubmitTask={onSubmitVideoTask} onUseHistory={onUseVideoHistory} onBusy={setVideoBusy} onClose={() => { setVideoOpen(false); setVideoBusy(false); setVideoInitial(undefined); setVideoAttachmentReferences([]); }} /> : null}
             <input ref={fileInputRef} type="file" aria-label="选择附件文件" accept={composerTool === "image" ? AI_IMAGE_ACCEPT : visionEnabled ? ATTACHMENT_ACCEPT : TEXT_ATTACHMENT_ACCEPT} multiple hidden onChange={event => {
@@ -1069,6 +1116,14 @@ export function ChatWorkspace({
                 void addFiles(files);
               }}
             />
+            {cliMentioned && onRunCli && !textOnly && !isDirectCommand(draft) ? (
+              cliText(draft) ? <p className="tp-ai-computer-input-warning">描述会提交给同频 AI 选择命令并计入额度，请勿填写密钥或路径</p>
+                : <div className="tp-ai-cli-actions" aria-label="可用本机命令">
+                  {cliCommands.map(([id, item]) => <button key={id} type="button" title={item.label} onClick={() => {
+                    onDraftChange("@cli " + id); setMention(undefined); setFileError(""); composerRef.current?.focus();
+                  }}>{item.label}</button>)}
+                </div>
+            ) : null}
             {computerMentioned ? <p className="tp-ai-computer-input-warning" role="note">请勿在 @computer 请求中填写密码、验证码、API 密钥或其他敏感信息；请求会发送给同频 AI 规划。</p> : null}
             {mention && !videoBusy ? <div className="tp-ai-skill-mentions" id="tp-ai-skill-mentions" role="listbox" aria-label="选择技能">
               {mentionSkills.length ? mentionSkills.map((skill, index) => <button type="button" role="option" id={`tp-ai-mention-${skill.id}`} key={skill.id} disabled={!skill.available} aria-disabled={!skill.available} aria-selected={index === mentionIndex % mentionSkills.length} onMouseDown={e => e.preventDefault()} onClick={() => chooseMention(skill.id)}><span>{skill.name}</span><small>{skill.available ? `@${skill.id}` : "仅桌面端可用"}</small></button>) : <p>没有已接入的匹配技能</p>}
@@ -1260,8 +1315,8 @@ export function ChatWorkspace({
                   type="submit"
                   className="tp-ai-send-button"
                   data-state={checkingQuota || imagePlanning || videoBusy ? "busy" : "send"}
-                  disabled={computerMentioned ? responding || readingFiles || !onOpenComputer || attachments.length > 0 : videoOpen ? videoBusy || !draft.trim() : imagePlanning || checkingQuota || readingFiles || quotaInsufficient || (!draft.trim() && !attachments.length) || !serviceConnected || Boolean(connectionError) || connectionLoading || availabilityBlocked || capabilityUnavailable}
-                  aria-label={computerMentioned ? "进入安全电脑控制" : videoOpen ? videoBusy ? "正在整理并提交视频任务" : "生成视频" : imagePlanning ? `同频 AI 正在整理并提交${composerTool === "presentation" ? "PPT" : "图片"}任务` : composerTool === "image" ? "生成图片" : composerTool === "presentation" ? "生成 PPT" : checkingQuota ? "正在核对额度" : "发送消息"}
+                  disabled={cliMentioned ? responding || readingFiles || imagePlanning || videoBusy || checkingQuota : computerMentioned ? responding || readingFiles || !onOpenComputer || attachments.length > 0 : videoOpen ? videoBusy || !draft.trim() : imagePlanning || checkingQuota || readingFiles || quotaInsufficient || (!draft.trim() && !attachments.length) || !serviceConnected || Boolean(connectionError) || connectionLoading || availabilityBlocked || capabilityUnavailable}
+                  aria-label={cliMentioned ? "运行本机命令" : computerMentioned ? "进入安全电脑控制" : videoOpen ? videoBusy ? "正在整理并提交视频任务" : "生成视频" : imagePlanning ? `同频 AI 正在整理并提交${composerTool === "presentation" ? "PPT" : "图片"}任务` : composerTool === "image" ? "生成图片" : composerTool === "presentation" ? "生成 PPT" : checkingQuota ? "正在核对额度" : "发送消息"}
                   aria-busy={checkingQuota || imagePlanning || videoBusy}
                 >
                   <SendButtonGlyphs />
