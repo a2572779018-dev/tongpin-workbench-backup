@@ -114,7 +114,7 @@ app.on("web-contents-created", (_, contents) => {
       if (state === "reload") { console.log("CLI new chat and switch OK. Reloading."); contents.reload(); return; }
       assert.equal(state, "reopened");
       assert.equal(confirmations, 7);
-      assert.equal(require("node:fs").readFileSync(path.join(profile,"marker.txt"),"utf8").trim(),"private-result");
+      assert.equal(require("node:fs").readFileSync(path.join(profile,"marker.txt"),process.platform === "win32" ? "utf16le" : "utf8").trim(),"private-result");
       console.log("CLI Smoke OK: real renderer, isolated session, rejection, synthetic plan, real IPC + child, file selection, custom write, private output, approved output, new chat, switching, reload, followup context");
       app.exit(0);
     } catch (error) {

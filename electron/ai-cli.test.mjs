@@ -149,3 +149,24 @@ describe("one-time local terminal approval", () => {
     expect(share).not.toHaveBeenCalled();
   });
 });
+
+it("uses the same AI roles as the service, and still requires an enabled computer tier", async () => {
+  const fetchImpl = vi.fn(async()=>Response.json({configured:true,accessGranted:true,computerTiers:["deep"]}));
+  for (const role of ["boss","member","admin","other"]) {
+    const allowed=await verifyCliAccess({session:{user:{id:"A",role},accessToken:"synthetic-only"},
+      accountId:"A",mode:"deep",apiUrl:"https://fixture.invalid",fetchImpl,signal:new AbortController().signal});
+    expect(allowed).toBe(role==="boss"||role==="member");
+  }
+  expect(fetchImpl).toHaveBeenCalledTimes(2);
+});
+
+it("keeps visible spaces intact, including indentation and filenames", async () => {
+  const {invokeTerminal}=require("./ai-cli-terminal.cjs");
+  const line=process.platform==="win32" ? "Write-Output '  a  b.txt'" : "printf '  a  b.txt'";
+  expect((await invokeTerminal(line,tmpdir(),new AbortController().signal)).output).toBe("  a  b.txt");
+},15000);
+it("returns the native program exit code", async () => {
+  const {invokeTerminal}=require("./ai-cli-terminal.cjs");
+  const line=process.platform==="win32" ? "cmd.exe /d /c exit 7" : "/bin/sh -c 'exit 7'";
+  expect((await invokeTerminal(line,tmpdir(),new AbortController().signal)).status).toContain("退出码 7");
+},15000);

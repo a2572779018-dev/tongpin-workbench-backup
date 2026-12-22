@@ -171,7 +171,7 @@ const aiCli = createCliHost({
   assertSender: assertMainRendererEvent,
   currentMember: async () => {
     const session = (await readSecureSession())?.session;
-    return session?.user?.role === "member" && session.accessToken && session.refreshToken ? session.user.id : null;
+    return ["member", "boss"].includes(session?.user?.role) && session.accessToken && session.refreshToken ? session.user.id : null;
   },
   authorize: async (accountId, mode, signal) => verifyCliAccess({
     session: (await readSecureSession())?.session, accountId, mode, signal,
@@ -1778,8 +1778,11 @@ function registerDesktopIpc() {
       !switchingActiveGraphIdentity &&
         (sameMemberIdentity || activeGraphContinuesSameMember),
     );
-    if (!continuingMemberIdentity) {
+    if (previousRelationshipSession?.userId !== nextRelationshipSession.userId ||
+        previousRelationshipSession?.role !== nextRelationshipSession.role) {
       aiCli.cancel();
+    }
+    if (!continuingMemberIdentity) {
       resetRelationshipGraphScope({ sessionChanged: true });
     }
     await persistSecureSessionWithMemoryFallback({

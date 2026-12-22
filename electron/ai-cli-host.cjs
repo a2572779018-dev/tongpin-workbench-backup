@@ -50,7 +50,7 @@ function formatSummary(command, data) {
 }
 
 async function verifyCliAccess({ session, accountId, mode, apiUrl, fetchImpl, signal }) {
-  if (session?.user?.id !== accountId || session.user.role !== "member" || !session.accessToken) return false;
+  if (!session?.user || session.user.id !== accountId || !["member","boss"].includes(session.user.role) || !session.accessToken) return false;
   const url = new URL("/api/ai/status", apiUrl);
   if (url.protocol !== "https:" && url.hostname !== "127.0.0.1") return false;
   const response = await fetchImpl(url.href, {

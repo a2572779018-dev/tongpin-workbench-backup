@@ -18,10 +18,13 @@ function shellSpec(line) {
   if (process.platform === "win32") {
     const system = path.join(env.SystemRoot, "System32");
     const powershell = path.join(system, "WindowsPowerShell", "v1.0", "powershell.exe");
-    env.PATH = process.env.PATH;
+    // Keep the Windows runtime environment (not credentials or CI variables).
+    for (const key of ["PATH", "PATHEXT", "ComSpec", "SystemDrive", "windir", "USERNAME", "PROCESSOR_ARCHITECTURE", "NUMBER_OF_PROCESSORS"]) {
+      if (process.env[key]) env[key] = process.env[key];
+    }
     return { file:powershell, args:["-NoLogo","-NoProfile","-NonInteractive","-Command",
       "[Console]::OutputEncoding=[Text.UTF8Encoding]::new(); $ErrorActionPreference='Stop'; " + line +
-      "\nif (!$?) { exit 1 }; if ($null -ne $LASTEXITCODE) { exit $LASTEXITCODE }"], env };
+      "\r\n$ok = $?; if ($LASTEXITCODE) { exit $LASTEXITCODE }; if (!$ok) { exit 1 }; exit 0"], env };
   }
   env.PATH = "/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin";
   env.LANG = "en_US.UTF-8";
@@ -36,7 +39,10 @@ function invokeTerminal(line, cwd, signal, timeout = 300000) {
   const win = process.platform === "win32";
   const {file,args,env} = shellSpec(line);
   return new Promise((resolve,reject) => {
-    const child = spawn(file,args,{ cwd,env,stdio:["ignore","pipe","pipe"],shell:false,windowsHide:true,detached:!win });
+    const child = spawn(file,args,{ cwd,env,stdio:["pipe","pipe","pipe"],shell:false,windowsHide:true,detached:!win });
+    // Give non-interactive shells a valid input handle followed by EOF.
+    child.stdin.on("error", () => {});
+    child.stdin.end();
     let captured = Buffer.alloc(0);
     let truncated = false, stopped = "";
     const collect = chunk => {
@@ -72,8 +78,8 @@ function invokeTerminal(line, cwd, signal, timeout = 300000) {
       const status = stopped || !Number.isInteger(code)
         ? (stopped || "命令中断") + "，请核实实际变更后再试"
         : "退出码 " + code + (code ? "，可能已有部分变更" : "");
-      const text = captured.toString("utf8").replace(/\r\n/g,"\n").replace(/[^\S\n]+/g," ")
-        .replace(/[^\n]+/gu, row => row.replace(/[\p{C}\p{Default_Ignorable_Code_Point}]/gu,"�")).trim();
+      const text = captured.toString("utf8").replace(/\r\n/g,"\n")
+        .replace(/[^\n\t]+/gu, row => row.replace(/[\p{C}\p{Default_Ignorable_Code_Point}]/gu,"�")).replace(/\n+$/u,"");
       const output = text.slice(0,800) + (truncated || text.length > 800 ? "\n…（已截断）" : "");
       resolve({status,output});
     });
