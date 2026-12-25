@@ -8,7 +8,7 @@ import {
   useNodesState,
 } from "@xyflow/react";
 import { gsap } from "gsap";
-import { Bell, Shirt } from "lucide-react";
+import { Bell } from "lucide-react";
 import {
   DownloadSimple,
   FlowArrow,
@@ -225,21 +225,10 @@ function peopleWithExpandedPositions(peopleList) {
   }));
 }
 
-function readVisualTheme(storageKey) {
-  try {
-    return window.localStorage.getItem(storageKey) === "original"
-      ? "original"
-      : "tongpin";
-  } catch {
-    return "tongpin";
-  }
-}
-
 export function RelationshipMapApp({
   allowLocalStorage = false,
   secureStorage = null,
   storageKey,
-  themeStorageKey,
   notificationUnread = 0,
   onOpenNotifications,
   readOnlyGraph = null,
@@ -256,7 +245,7 @@ export function RelationshipMapApp({
     [allowLocalStorage, readOnly, readOnlyGraph, storageKey],
   );
   const initialGraph = initialState.graph;
-  const [visualTheme, setVisualTheme] = useState(() => readVisualTheme(themeStorageKey));
+  const visualTheme = "tongpin";
   const [graphPeople, setGraphPeople] = useState(initialGraph.people);
   const [graphConnections, setGraphConnections] = useState(initialGraph.connections);
   const [graphTitle, setGraphTitle] = useState(initialGraph.title);
@@ -325,14 +314,6 @@ export function RelationshipMapApp({
     const active = root instanceof ShadowRoot ? root.activeElement : document.activeElement;
     return active instanceof HTMLElement ? active : null;
   }, []);
-
-  useEffect(() => {
-    try {
-      window.localStorage.setItem(themeStorageKey, visualTheme);
-    } catch {
-      // Theme selection is cosmetic; storage failures must not block the graph.
-    }
-  }, [themeStorageKey, visualTheme]);
 
   const openQuickDetails = useCallback((personId) => {
     setSelectedId(personId);
@@ -1431,17 +1412,6 @@ export function RelationshipMapApp({
           </button>
             </>
           )}
-          <button
-            className={`data-button style-button ${visualTheme === "tongpin" ? "is-active" : ""}`}
-            type="button"
-            onClick={() => setVisualTheme((current) => current === "tongpin" ? "original" : "tongpin")}
-            aria-label={visualTheme === "tongpin" ? "切换为原版风格" : "切换为同频风格"}
-            aria-pressed={visualTheme === "tongpin"}
-            title={visualTheme === "tongpin" ? "当前：同频风格，点击切换原版" : "当前：原版风格，点击切换同频"}
-          >
-            <Shirt size={19} strokeWidth={2.35} />
-            <span>{visualTheme === "tongpin" ? "同频风格" : "原版风格"}</span>
-          </button>
           <button
             className={`privacy-button ${privacy ? "is-active" : ""}`}
             type="button"

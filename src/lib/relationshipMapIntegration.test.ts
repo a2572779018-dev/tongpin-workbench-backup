@@ -109,7 +109,10 @@ describe("relationship map integration boundary", () => {
   it("flushes encrypted graph changes before navigation, logout, close, and update install", () => {
     expect(app).toContain("relationshipExitInFlight");
     expect(app).toMatch(/relationshipGraph\s*\.\s*flushCurrent\(\)/);
-    expect(app).toContain("if (flushed) setView(nextView)");
+    expect(app).toMatch(/\.flushCurrent\(\)\s*\.then\(\(flushed\) => \{\s*if \(flushed\) enter\(\);\s*\}\)/);
+    expect(app).toMatch(
+      /const enter = \(\) => \{\s*if \(currentAccountRef\.current !== session\?\.user\.id\) return;\s*onAccepted\?\.\(\);\s*setView\(nextView\);\s*\}/,
+    );
     expect(authContext.indexOf("await persistSession(next)")).toBeLessThan(
       authContext.indexOf("setSessionState(next)"),
     );

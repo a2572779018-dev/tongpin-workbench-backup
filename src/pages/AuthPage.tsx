@@ -1,3 +1,4 @@
+import { Mark } from "../dusk/Mark";
 import {
   useCallback,
   useEffect,
@@ -379,55 +380,13 @@ export function AuthPage() {
   }[mode];
   return (
     <main className="auth-page">
-      <section className="auth-story">
-        <div className="brand-lockup brand-lockup--light">
-          <span className="brand-mark" aria-hidden="true">
-            <i />
-            <i />
-          </span>
-          <span>
-            <b>同频</b>
-            <small>TONGPIN</small>
-          </span>
-        </div>
-
-        <div className="auth-story__copy">
-          <h1>
-            让每个人的
-            <br />
-            今日工作<span>清晰发生。</span>
-          </h1>
-        </div>
-
-        <div className="day-ticket" aria-label="工作日进度示例">
-          <div className="day-ticket__date">
-            <small>JUL / 2026</small>
-            <strong>28</strong>
-            <span>星期二</span>
-          </div>
-          <div className="day-ticket__tasks">
-            <div>
-              <span className="task-dot task-dot--done">
-                <Check size={12} />
-              </span>
-              晨会同步产品进度
-            </div>
-            <div>
-              <span className="task-dot task-dot--doing" />
-              完成客户方案评审
-            </div>
-            <div>
-              <span className="task-dot" />
-              整理明日优先事项
-            </div>
-          </div>
-          <span className="day-ticket__progress">1 / 3 完成</span>
-        </div>
-
+      <section className="dusk-intro">
+        <div className="dusk-brand"><Mark />同频</div>
+        <div className="dusk-signature"><span>TONGPIN</span><b>暮色预览</b></div>
       </section>
-
       <section className="auth-panel">
         <div className="auth-card">
+          <p className="dusk-warning">连接正式服务，登录后的更改会同步</p>
           {mode !== "login" && (
             <button
               className="back-button"

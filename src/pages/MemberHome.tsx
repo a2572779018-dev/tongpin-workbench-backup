@@ -1,3 +1,6 @@
+import { DuskContext, Sheet } from "../dusk/DuskNav";
+import { DuskTasks } from "../dusk/Workspace";
+import { useContext, useLayoutEffect } from "react";
 import {
   useCallback,
   useEffect,
@@ -14,6 +17,8 @@ import {
   CalendarDays,
   Check,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   Circle,
   Clock3,
   Flag,
@@ -98,6 +103,7 @@ const STATUS_LABEL: Record<TaskStatus, string> = {
 function MemberCountdowns() {
   const [now, setNow] = useState(() => new Date());
   const countdown = getWorkdayCountdown(now);
+  const payday = formatPaydayCountdown(now);
 
   useEffect(() => {
     const timer = window.setInterval(() => setNow(new Date()), 1_000);
@@ -105,32 +111,20 @@ function MemberCountdowns() {
   }, []);
 
   return (
-    <div className="member-countdowns">
-      <div className="payday-countdown" role="timer" aria-label="发薪日" title="每月 15 日 00:00（北京时间）">
-        <span><Wallet size={15} aria-hidden="true" />发薪日</span>
-        <strong>{formatPaydayCountdown(now)}</strong>
-      </div>
-      <div
-        className={`workday-countdown is-${countdown.status}`}
-        role="timer"
-        aria-label={
-          countdown.status === "off-work"
-            ? "今日已经下班"
-            : `距离下班还有 ${countdown.hours} 小时 ${countdown.minutes} 分钟 ${countdown.seconds} 秒`
-        }
-      >
-        <span>
-          <Clock3 size={15} />
-          {countdown.status === "off-work" ? "今日已下班" : "距离下班还有"}
-        </span>
+    <div className="dusk-hours">
+      <div role="timer" aria-label="下班倒计时" title="下班时间 19:00">
+        <Clock3 size={16} />
+        <span>{countdown.status === "off-work" ? "今日" : "距下班"}</span>
         <strong>
-          <b>{formatCountdownUnit(countdown.hours)}</b>
-          <i>时</i>
-          <b>{formatCountdownUnit(countdown.minutes)}</b>
-          <i>分</i>
-          <b>{formatCountdownUnit(countdown.seconds)}</b>
-          <i>秒</i>
+          {countdown.status === "off-work"
+            ? "已下班"
+            : [countdown.hours, countdown.minutes, countdown.seconds].map(formatCountdownUnit).join(":")}
         </strong>
+      </div>
+      <div role="timer" aria-label="发薪日" title={`每月 15 日 00:00（北京时间） · ${payday}`}>
+        <Wallet size={16} />
+        <span>发薪日</span>
+        <strong>{payday.replace(/\s/g, "").replace(/分钟$/, "分")}</strong>
       </div>
     </div>
   );
@@ -141,6 +135,12 @@ export function MemberHome({ layout }: { layout: HomeLayout }) {
   const { confirm: confirmNotice, notify } = useNoticeCenter();
   const [businessToday, setBusinessToday] = useState(() => shanghaiDateKey());
   const [selectedDate, setSelectedDate] = useState(businessToday);
+  const { panel, select, assignment, clearAssignment } = useContext(DuskContext);
+  const [composing, compose] = useState(false);
+  const [creationDate, setCreationDate] = useState(businessToday);
+  useLayoutEffect(() => {
+    if (panel === "overview") setSelectedDate(businessToday);
+  }, [panel,businessToday]);
   const [tasks, setTasks] = useState<Task[]>([]);
   const [summary, setSummary] = useState<Record<string, DailySummary>>({});
   const [title, setTitle] = useState("");
@@ -288,18 +288,14 @@ export function MemberHome({ layout }: { layout: HomeLayout }) {
   }, []);
 
   useEffect(() => {
-    const openTask = (event: Event) => {
-      const detail = (
-        event as CustomEvent<{ taskId?: string; date?: string }>
-      ).detail;
-      if (!detail?.taskId || !detail.date) return;
-      setSelectedDate(detail.date);
-      setHighlightTaskId(detail.taskId);
-      if (detail.date === selectedDate) void loadTasks({ showLoading: false });
-    };
-    window.addEventListener("tongpin:open-task", openTask);
-    return () => window.removeEventListener("tongpin:open-task", openTask);
-  }, [loadTasks, selectedDate]);
+    if (!assignment || assignment.accountId !== accountId || panel !== "home") return;
+    setSelectedDate(assignment.date);
+    setHighlightTaskId(assignment.taskId);
+    if (assignment.date === selectedDate && loadedDate.current === selectedDate) {
+      void loadTasks({ showLoading: false });
+    }
+    clearAssignment();
+  }, [assignment, panel, accountId, selectedDate, loadTasks, clearAssignment]);
 
   useEffect(() => {
     let refreshTimer: number | null = null;
@@ -321,30 +317,44 @@ export function MemberHome({ layout }: { layout: HomeLayout }) {
     };
   }, [isPastDate, loadSummary, loadTasks]);
 
+  const lastAcknowledgement = useRef("");
   useEffect(() => {
-    if (!highlightTaskId || loading) return;
-    const row = document.querySelector<HTMLElement>(
-      `[data-task-id="${CSS.escape(highlightTaskId)}"]`,
-    );
-    row?.scrollIntoView({ behavior: "smooth", block: "center" });
+    if (!highlightTaskId || loading || panel !== "home") {
+      if (!highlightTaskId) lastAcknowledgement.current = "";
+      return;
+    }
+    const frame = requestAnimationFrame(() => {
+      const row = document.querySelector<HTMLElement>(`[data-task-id="${CSS.escape(highlightTaskId)}"]`);
+      if (!row || loadedDate.current !== selectedDate) return;
+      row.scrollIntoView({ behavior: "smooth", block: "center" });
+      if (lastAcknowledgement.current === highlightTaskId) return;
+      lastAcknowledgement.current = highlightTaskId;
+      void api(`/api/tasks/${encodeURIComponent(highlightTaskId)}/assignment-viewed`, {
+        method: "PATCH",
+      }).catch(() => undefined);
+    });
     const timer = window.setTimeout(() => setHighlightTaskId(""), 6_000);
-    return () => window.clearTimeout(timer);
-  }, [highlightTaskId, loading, tasks]);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.clearTimeout(timer);
+    };
+  }, [api, panel, highlightTaskId, loading, selectedDate, tasks]);
 
-  const doneCount = tasks.filter((task) => task.status === "done").length;
-  const doingCount = tasks.filter((task) => task.status === "doing").length;
-  const urgentCount = tasks.filter(
+  const doneCount = visibleTasks.filter((task) => task.status === "done").length;
+  const doingCount = visibleTasks.filter((task) => task.status === "doing").length;
+  const urgentCount = visibleTasks.filter(
     (task) =>
       (task.priority === "p0" || task.priority === "p1") &&
       task.status !== "done",
   ).length;
-  const progress = tasks.length
-    ? Math.round((doneCount / tasks.length) * 100)
+  const progress = visibleTasks.length
+    ? Math.round((doneCount / visibleTasks.length) * 100)
     : 0;
 
   async function createTask(event: FormEvent) {
     event.preventDefault();
-    if (!title.trim()) return;
+    const date = composing ? creationDate : selectedDate;
+    if (!title.trim() || saving || date < businessToday) return;
     setSaving(true);
     setError("");
     try {
@@ -353,7 +363,7 @@ export function MemberHome({ layout }: { layout: HomeLayout }) {
         body: JSON.stringify({
           title: title.trim(),
           details: "",
-          date: selectedDate,
+          date,
           priority,
           scope: createScope,
         }),
@@ -370,6 +380,11 @@ export function MemberHome({ layout }: { layout: HomeLayout }) {
           ]),
         );
       }
+      if (composing && date !== selectedDate) {
+        if (panel === "overview" && date !== businessToday) select("home");
+        setSelectedDate(date);
+      }
+      compose(false);
       setTitle("");
       setPriority("p2");
       setCreateScope("day");
@@ -386,9 +401,9 @@ export function MemberHome({ layout }: { layout: HomeLayout }) {
       if (!alive.current) return;
       const message = isNetworkUnavailable(caught) ? "提交结果尚未确认，请核对任务列表后再重试。"
         : caught instanceof Error ? caught.message : "任务创建失败";
-      if (selectedDateRef.current === selectedDate) {
+      if (composing || selectedDateRef.current === selectedDate) {
         setError(message);
-        if (isNetworkUnavailable(caught)) void loadTasks({ showLoading: false });
+        if (isNetworkUnavailable(caught) && date === selectedDateRef.current) void loadTasks({ showLoading: false });
       } else {
         notify({ title: `${formatFullDate(selectedDate)} · 创建任务`, body: message, tone: "warning" });
       }
@@ -523,6 +538,8 @@ export function MemberHome({ layout }: { layout: HomeLayout }) {
 
   const currentDaySources = [...(availability?.sources.values() ?? [])];
   const allDaySelected = currentDaySources.length > 0 && currentDaySources.every(source => selectedSources.has(source.id));
+  const backlog = <TaskBacklog key={session!.user.id} onViewDate={date => {select("home");setSelectedDate(date)}}
+        selected={selectedSources} setSelected={setSelectedSources} businessToday={businessToday} submitting={pastSyncBusy} />;
   const pastSyncBar = <PastTaskSyncBar
     availableCount={new Set(currentDaySources.map(source => source.id)).size}
     selectedCount={selectedSources.size}
@@ -554,41 +571,55 @@ export function MemberHome({ layout }: { layout: HomeLayout }) {
         `member-page--${layout}`,
       ].join(" ")}
     >
-      <TaskBacklog key={session!.user.id} onViewDate={setSelectedDate}
-        selected={selectedSources} setSelected={setSelectedSources} businessToday={businessToday} submitting={pastSyncBusy} />
+      <DuskTasks key={selectedDate} date={selectedDate} week={week} summary={summary}
+        tasks={visibleTasks} ready={!loading && loadedDate.current === selectedDate}
+        today={businessToday} user={session!.user} backlog={backlog}
+        countdown={session!.user.role === "member" && (usesLaneLayout || panel !== "home") ? <MemberCountdowns /> : null}
+        change={setSelectedDate} create={() => {
+          setError("");
+          setCreationDate(selectedDate < businessToday ? businessToday : selectedDate);
+          compose(true);
+        }} onEdit={setEditingTask} />
+      {composing && <Sheet title="新建任务" close={()=>{if(!saving)compose(false)}}>
+        <form className="dusk-compose" onSubmit={createTask}>
+          <label>任务标题<input required autoFocus autoComplete="off" aria-label="新任务标题" value={title} onChange={event=>setTitle(event.target.value)} maxLength={120} /></label>
+          <label>任务日期<input type="date" required min={businessToday} value={creationDate} onChange={event=>setCreationDate(event.target.value)}/></label>
+          <label>创建范围<select aria-label="新任务创建范围" value={createScope} onChange={event=>setCreateScope(event.target.value as TaskCreateScope)}>
+            <option value="day">仅当天</option><option value="rest_of_week">当天至本周日（每天）</option>
+          </select></label>
+          <label>优先级<select value={priority} onChange={event=>setPriority(event.target.value as TaskPriority)}>
+            {TASK_PRIORITY_OPTIONS.map(id=><option value={id} key={id}>{TASK_PRIORITY_META[id].label}</option>)}
+          </select></label>
+          {error&&<p role="alert">{error}</p>}
+          <button className="primary-button" disabled={!title.trim()||saving||creationDate<businessToday} type="submit">{saving?"添加中":"添加任务"}</button>
+        </form>
+      </Sheet>}
+      {panel==="home" && !usesLaneLayout && backlog}
       {readIssue && (
         <div className="task-read-status" role="status">
           <span>{readIssue.message}</span>
           <button type="button" onClick={() => void loadTasks({ showLoading: false })}>重新同步</button>
         </div>
       )}
-      {usesLaneLayout ? (
+      {panel !== "home" ? null : usesLaneLayout ? (
         <LaneTaskBoard
-          tasks={tasks}
+          tasks={visibleTasks}
           selectedDate={selectedDate}
           businessToday={businessToday}
-          title={title}
-          priority={priority}
-          createScope={createScope}
           loading={loading}
           listUnavailable={Boolean(readIssue && !loadedDate.current)}
-          saving={saving}
           error={error}
           highlightTaskId={highlightTaskId}
           progress={progress}
-          doneCount={doneCount}
           userRole={session!.user.role}
           isPastDate={isPastDate}
           pastSyncSelection={pastSyncSelection}
           syncedSourceTaskIds={syncedSourceTaskIds}
           pastSyncLoading={pastSyncLoading}
           pastSyncBusy={pastSyncBusy}
+          backlog={backlog}
           pastSyncBar={pastSyncBar}
           onSelectedDateChange={setSelectedDate}
-          onTitleChange={setTitle}
-          onPriorityChange={setPriority}
-          onCreateScopeChange={setCreateScope}
-          onCreateTask={createTask}
           onMoveTask={moveTask}
           onEditTask={setEditingTask}
           onDeleteTask={deleteTask}
@@ -948,6 +979,7 @@ export function MemberHome({ layout }: { layout: HomeLayout }) {
         </>
       )}
 
+      {panel !== "home" && !composing && error && <div role="alert" className="inline-error">{error}</div>}
       {editingTask && (
         <TaskEditor
           task={editingTask}
@@ -1212,28 +1244,20 @@ function LaneTaskBoard({
   tasks,
   selectedDate,
   businessToday,
-  title,
-  priority,
-  createScope,
   loading,
   listUnavailable,
-  saving,
   error,
   highlightTaskId,
   progress,
-  doneCount,
   userRole,
   isPastDate,
   pastSyncSelection,
   syncedSourceTaskIds,
   pastSyncLoading,
   pastSyncBusy,
+  backlog,
   pastSyncBar,
   onSelectedDateChange,
-  onTitleChange,
-  onPriorityChange,
-  onCreateScopeChange,
-  onCreateTask,
   onMoveTask,
   onEditTask,
   onDeleteTask,
@@ -1243,28 +1267,20 @@ function LaneTaskBoard({
   tasks: Task[];
   selectedDate: string;
   businessToday: string;
-  title: string;
-  priority: TaskPriority;
-  createScope: TaskCreateScope;
   loading: boolean;
   listUnavailable: boolean;
-  saving: boolean;
   error: string;
   highlightTaskId: string;
   progress: number;
-  doneCount: number;
   userRole: "member" | "boss" | "admin";
   isPastDate: boolean;
   pastSyncSelection: string[];
   syncedSourceTaskIds: string[];
   pastSyncLoading: boolean;
   pastSyncBusy: boolean;
+  backlog: ReactNode;
   pastSyncBar: ReactNode;
   onSelectedDateChange: (date: string) => void;
-  onTitleChange: (title: string) => void;
-  onPriorityChange: (priority: TaskPriority) => void;
-  onCreateScopeChange: (scope: TaskCreateScope) => void;
-  onCreateTask: (event: FormEvent) => Promise<void>;
   onMoveTask: (taskId: string, status: TaskStatus) => Promise<void>;
   onEditTask: (task: Task) => void;
   onDeleteTask: (taskId: string) => Promise<void>;
@@ -1308,6 +1324,8 @@ function LaneTaskBoard({
     }
   }
 
+  const [lane,setLane]=useState<TaskStatus|"all">("all");
+  useEffect(()=>setLane("all"),[selectedDate,highlightTaskId]);
   return (
     <section className="lane-dashboard">
       <header
@@ -1318,7 +1336,9 @@ function LaneTaskBoard({
           .filter(Boolean)
           .join(" ")}
       >
+        <h1>{selectedDate===businessToday?"今日任务":formatFullDate(selectedDate)}</h1>
         <div className="compact-calendar">
+          <button className="dusk-step" aria-label="前一天" onClick={()=>onSelectedDateChange(toDateKey(addDays(selected,-1)))}><ChevronLeft size={15}/></button>
           <button
             className="compact-calendar__trigger"
             type="button"
@@ -1326,18 +1346,9 @@ function LaneTaskBoard({
             aria-label="选择任务日期"
             onClick={() => setCalendarOpen((current) => !current)}
           >
-            <span>
-              <CalendarDays size={20} />
-            </span>
-            <b>
-              {selected.getMonth() + 1}月{selected.getDate()}日
-            </b>
-            <small>{selectedWeekday}</small>
-            <ChevronDown
-              className={calendarOpen ? "is-open" : ""}
-              size={15}
-            />
+            {selectedDate===businessToday?"今天":"选择日期"}
           </button>
+          <button className="dusk-step" aria-label="后一天" onClick={()=>onSelectedDateChange(toDateKey(addDays(selected,1)))}><ChevronRight size={15}/></button>
 
           {calendarOpen && (
             <section
@@ -1410,90 +1421,19 @@ function LaneTaskBoard({
           )}
         </div>
 
-        {userRole === "member" && (
-          <div className="lane-countdown-slot">
-            <MemberCountdowns />
-          </div>
-        )}
-
-        <aside className="daily-score lane-daily-score">
-          <div
-            className="progress-ring"
-            style={
-              { "--progress": `${progress * 3.6}deg` } as React.CSSProperties
-            }
-          >
-            <span>
-              <b>{progress}%</b>
-              <small>今日完成</small>
-            </span>
-          </div>
-          <div className="daily-score__copy">
-            <span>{doneCount} 项已完成</span>
-            <b>
-              {tasks.length === 0
-                ? "先添加第一项任务"
-                : progress === 100
-                  ? "今天已经清账"
-                  : `还剩 ${tasks.length - doneCount} 项`}
-            </b>
-          </div>
-        </aside>
       </header>
-
-      {isPastDate ? (
-        pastSyncBar
-      ) : (
-      <form
-        className="quick-add lane-quick-add"
-        onSubmit={(event) => void onCreateTask(event)}
-      >
-        <span className="quick-add__plus">
-          <Plus size={18} />
-        </span>
-        <input
-          value={title}
-          onChange={(event) => onTitleChange(event.target.value)}
-          placeholder={
-            createScope === "rest_of_week"
-              ? "添加本周每天都要完成的任务"
-              : "添加当天要完成的任务"
-          }
-          aria-label="新任务标题"
-          maxLength={120}
-        />
-        <label className="task-scope-toggle">
-          <CalendarDays size={15} />
-          <select
-            value={createScope}
-            aria-label="新任务创建范围"
-            onChange={(event) =>
-              onCreateScopeChange(event.target.value as TaskCreateScope)
-            }
-          >
-            <option value="day">仅当天（默认）</option>
-            <option value="rest_of_week">当天至本周日（每天）</option>
-          </select>
-          <ChevronDown size={13} />
-        </label>
-        <QuickAddPriorityMenu
-          value={priority}
-          onChange={onPriorityChange}
-        />
-        <button
-          className="quick-add__submit"
-          type="submit"
-          disabled={!title.trim() || saving}
-        >
-          {saving ? "添加中" : "添加任务"}
-        </button>
-      </form>
-      )}
+      <div className="dusk-filter">
+        <button aria-pressed={lane==="all"} onClick={()=>setLane("all")}>全部 {listUnavailable||loading?"":tasks.length}</button>
+        {(["todo","doing","done"] as const).map(id=><button key={id} aria-pressed={lane===id} onClick={()=>setLane(id)}>{LANE_COLUMNS.find(c=>c.status===id)?.label}</button>)}
+        {!loading&&!listUnavailable&&<span>{progress}% 完成</span>}
+        {backlog}
+      </div>
+      {isPastDate && pastSyncBar}
 
       {error && <div className="inline-error lane-dashboard__error">{error}</div>}
 
       <div className="status-lanes" data-testid="status-lanes">
-        {LANE_COLUMNS.map((column) => {
+        {LANE_COLUMNS.filter(column=>lane==="all"||column.status===lane).map((column) => {
           const items = tasks.filter((task) => task.status === column.status);
           const isDropTarget =
             Boolean(draggingTaskId) && dragOverStatus === column.status;
@@ -1625,11 +1565,12 @@ function LaneTaskBoard({
                             );
                           }}
                         >
-                          <TaskStatusIcon status={task.status} />
+                          {task.status==="done"?<Check size={12}/>:null}
                         </button>
                       )}
                       <button
                         className="lane-task__copy"
+                        title={task.details || task.title}
                         type="button"
                         onClick={(event) => {
                           event.stopPropagation();
@@ -1637,16 +1578,15 @@ function LaneTaskBoard({
                         }}
                       >
                         <b>{task.title}</b>
-                        {task.details && <small>{task.details}</small>}
                       </button>
                       <div className="lane-task__meta">
                         <span
-                          className={`priority-badge priority-${task.priority}`}
+                          className={`priority-badge priority-${task.priority}`} title={TASK_PRIORITY_META[task.priority].label}
                         >
-                          {TASK_PRIORITY_META[task.priority].label}
+                          {task.priority.toUpperCase()}
                         </span>
                         {task.assignedBy && (
-                          <span className="assignment-badge">老板派发</span>
+                          <span className="assignment-badge" title="老板派发">派发</span>
                         )}
                       </div>
                       <div className="lane-task__actions">

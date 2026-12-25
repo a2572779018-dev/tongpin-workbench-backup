@@ -1,0 +1,60 @@
+.relationship-map-mount {
+  container-type: inline-size;
+}
+.relationship-map-mount .relationship-theme--tongpin {
+  color-scheme: dark;
+  --bg-color: #101013;
+  --surface-raised: #1c1c20;
+  --surface-muted: #292931;
+  --accent: #bdd4ff;
+  --line-color: #a0a1b3;
+  background: #101013;
+}
+.relationship-map-mount .relationship-theme--tongpin .app-header {
+  height: auto;
+  flex-basis: auto;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 24px 20px 14px;
+  background: #121215;
+  box-shadow: none;
+  border-bottom: 1px solid #ffffff18;
+}
+.relationship-map-mount .app-header .brand-lockup {
+  flex: auto;
+}
+.relationship-map-mount .app-header .header-actions {
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.relationship-map-mount .app-header .search-box {
+  min-width: 0;
+  flex: 1;
+}
+.relationship-map-mount .relationship-theme--tongpin .app-header button {
+  border-radius: 12px;
+  height: 38px;
+  min-height: 38px;
+}
+.relationship-map-mount .relationship-theme--tongpin .app-header button:hover {
+  background: #363641;
+  transform: none;
+}
+.relationship-map-mount .relationship-theme--tongpin .brand-mark {
+  background: #ffffff10;
+}
+.relationship-map-mount .relationship-theme--tongpin .search-box {
+  background: #ffffff08;
+  height: 39px;
+}
+.relationship-map-mount .relationship-theme--tongpin .search-box input {
+  color: white;
+}
+@container (max-width:1000px) {
+  .relationship-map-mount .app-header .search-box {
+    order: 3;
+    flex: 1 0 100%;
+  }
+}

@@ -1,10 +1,9 @@
-import { ArrowDownToLine, ArrowUpFromLine, ChevronRight, Info, RefreshCw, Sigma, X } from "lucide-react";
+import { ArrowDownToLine, ArrowUpFromLine, ChevronRight, CircleUserRound, Info, RefreshCw, Sigma, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { AiUsageEntry } from "../../../shared/ai";
 import { useAuth } from "../../auth/AuthContext";
 import type { User } from "../../types";
-import { UserAvatar } from "../../components/UserAvatar";
 import type { TongpinAIUsage } from "./types";
 import { aiDiagnosticDescription, aiUsageDescription, aiUsageTotal } from "./usageFormatting";
 import { AI_QUOTA_BILLING_NOTE, formatAiPoints, quotaPercent } from "./quotaFormatting";
@@ -81,7 +80,7 @@ export function TongpinAIAccountUsage({ usage, user, quotaSynced = false, onRefr
         aria-label={user.name + "，个人账户，查看使用详情"} aria-haspopup="dialog"
         aria-expanded={detailsOpen} aria-controls="tp-ai-token-details" aria-describedby="tp-ai-quota-summary"
         onClick={() => setDetailsOpen(true)}>
-        <UserAvatar user={user} className="tp-ai-account__avatar" />
+        <CircleUserRound aria-hidden="true" size={20} strokeWidth={1.6} />
         <span className="tp-ai-account__identity"><strong>{user.name}</strong><small>个人账户</small></span>
         <ChevronRight size={16} aria-hidden="true" />
       </button>

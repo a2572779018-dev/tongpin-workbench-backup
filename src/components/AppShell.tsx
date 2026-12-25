@@ -1,3 +1,4 @@
+import { DuskNav,DuskContext,type HomePanel,type AssignmentLink } from "../dusk/DuskNav";
 import {
   useCallback,
   useEffect,
@@ -20,11 +21,8 @@ import {
   Network,
   RotateCcw,
   ShieldCheck,
-  Shirt,
   Sparkles,
   UsersRound,
-  Wifi,
-  WifiOff,
   X,
 } from "lucide-react";
 import { useAuth } from "../auth/AuthContext";
@@ -52,9 +50,6 @@ import {
   shouldRecoverRealtimeSession,
 } from "../lib/realtimeReliability";
 import {
-  HOME_LAYOUT_DESCRIPTIONS,
-  HOME_LAYOUT_LABELS,
-  HOME_LAYOUT_OPTIONS,
   isLaneHomeLayout,
   type HomeLayout,
 } from "../lib/homeLayout";
@@ -183,15 +178,14 @@ export function AppShell({
   view,
   onViewChange,
   homeLayout,
-  onHomeLayoutChange,
 }: PropsWithChildren<{
   view: AppView;
-  onViewChange: (view: AppView) => void;
+  onViewChange: (view: AppView, onAccepted?: () => void) => void;
   homeLayout: HomeLayout;
-  onHomeLayoutChange: (layout: HomeLayout) => void;
 }>) {
   const { session, logout, api, updateUser } = useAuth();
   const { notify } = useNoticeCenter();
+  const [panel,select] = useState<HomePanel>("overview");
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [drawerTab, setDrawerTab] = useState<
     "notifications" | "reports" | "contacts"
@@ -203,7 +197,6 @@ export function AppShell({
   const [realtimeReady, setRealtimeReady] = useState(false);
   const [avatarDialog, setAvatarDialog] = useState<"editor" | null>(null);
   const [profileOpen, setProfileOpen] = useState(false);
-  const [layoutMenuOpen, setLayoutMenuOpen] = useState(false);
   const [avatarDraft, setAvatarDraft] = useState<
     string | null | undefined
   >(undefined);
@@ -268,10 +261,6 @@ export function AppShell({
   useEffect(() => {
     notificationsRef.current = notifications;
   }, [notifications]);
-
-  useEffect(() => {
-    setLayoutMenuOpen(false);
-  }, [view]);
 
   const deliverNotifications = useCallback(
     (incoming: AppNotification[]) => {
@@ -637,23 +626,21 @@ export function AppShell({
     void window.tongpin?.dismissNotification(notificationId);
   }, []);
 
-  const openAssignedTask = useCallback(
-    (assignment: TaskAssignmentEvent) => {
+  // Keep the target until the task view has mounted after any pending AI/graph save.
+  const [assignment, setAssignment] = useState<AssignmentLink>();
+  const clearAssignment = useCallback(() => setAssignment(undefined), []);
+  const followAssignment = useCallback((taskId: string, date: string) => {
+    if (user.role === "admin") return;
+    onViewChange("home", () => {
       setDrawerOpen(false);
-      onViewChange("home");
-      void api(`/api/tasks/${assignment.task.id}/assignment-viewed`, {
-        method: "PATCH",
-      }).catch(() => undefined);
-      window.dispatchEvent(
-        new CustomEvent("tongpin:open-task", {
-          detail: {
-            taskId: assignment.task.id,
-            date: assignment.task.date,
-          },
-        }),
-      );
-    },
-    [api, onViewChange],
+      select("home");
+      setAssignment({ taskId, date, accountId: user.id });
+    });
+  }, [onViewChange, user.id, user.role]);
+
+  const openAssignedTask = useCallback(
+    ({ task }: TaskAssignmentEvent) => followAssignment(task.id, task.date),
+    [followAssignment],
   );
 
   const showTaskAssignment = useCallback(
@@ -775,19 +762,9 @@ export function AppShell({
       if (action.type === "open-admin-ai-monitoring") return;
       const taskId = action.taskId;
       const date = action.date;
-      if (!taskId || !date) return;
-      setDrawerOpen(false);
-      onViewChange("home");
-      void api(`/api/tasks/${taskId}/assignment-viewed`, {
-        method: "PATCH",
-      }).catch(() => undefined);
-      window.dispatchEvent(
-        new CustomEvent("tongpin:open-task", {
-          detail: { taskId, date },
-        }),
-      );
+      if (taskId && date) followAssignment(taskId, date);
     });
-  }, [api, onViewChange, user.role]);
+  }, [followAssignment, onViewChange, user.role]);
 
   useEffect(() => {
     if (user.role === "admin") return;
@@ -1269,7 +1246,8 @@ export function AppShell({
   }
 
   return (
-    <div
+    <DuskContext.Provider value={{panel,select,assignment,clearAssignment}}>
+    <div data-panel={view === "home" ? panel : view}
       className={[
         "app-frame",
         isLaneHome ? "app-frame--lane-home" : "",
@@ -1281,66 +1259,12 @@ export function AppShell({
         .filter(Boolean)
         .join(" ")}
     >
-      <aside className="sidebar">
-        <nav className="side-nav" aria-label="主导航">
-          {navItems.map(({ view: itemView, label, icon: Icon }) => (
-            <button
-              key={itemView}
-              type="button"
-              className={view === itemView ? "is-active" : ""}
-              onClick={() => onViewChange(itemView)}
-            >
-              <Icon size={18} aria-hidden="true" />
-              <span>{label}</span>
-              <ChevronRight size={14} className="nav-chevron" />
-            </button>
-          ))}
-        </nav>
-
-        <div className="sidebar-spacer" />
-
-        <div className="sync-status">
-          {realtimeReady || user.role === "admin" ? (
-            <Wifi size={15} />
-          ) : (
-            <WifiOff size={15} />
-          )}
-          <span>
-            {user.role === "admin"
-              ? "管理通道已连接"
-              : realtimeReady
-                ? "即时通知已连接"
-                : "正在连接通知"}
-          </span>
-        </div>
-
-        <div className="user-chip">
-          {user.role === "admin" ? (
-            <UserAvatar user={user} className="avatar" />
-          ) : (
-            <button
-              className="avatar-trigger"
-              type="button"
-              aria-label="查看我的资料"
-              title="查看我的资料"
-              onClick={() => setProfileOpen(true)}
-            >
-              <UserAvatar user={user} className="avatar" />
-            </button>
-          )}
-          <span className="user-chip__copy">
-            <b>{user.name}</b>
-            <small>{roleLabel}</small>
-          </span>
-          <button
-            type="button"
-            aria-label="退出登录"
-            onClick={() => void logout()}
-          >
-            <LogOut size={16} />
-          </button>
-        </div>
-      </aside>
+      <DuskNav key={user.id} user={user} role={roleLabel} items={navItems}
+        view={view} go={onViewChange} realtime={realtimeReady} unread={unread}
+        notify={()=>{setDrawerTab("notifications");openNotificationDrawer()}}
+        contacts={()=>{setDrawerTab("contacts");openNotificationDrawer()}}
+        reports={()=>{setDrawerTab("reports");openNotificationDrawer()}} profile={() => setProfileOpen(true)}
+        logout={() => void logout()} />
 
       <section className="app-content">
         {view !== "relations" && view !== "ai" ? (
@@ -1353,68 +1277,8 @@ export function AppShell({
               .filter(Boolean)
               .join(" ")}
           >
-            <div>
-              <h1>{isLaneHome ? "今日待办" : PAGE_TITLES[view]}</h1>
-            </div>
-            <div className="topbar__actions">
-              {view === "home" && (
-                <div className="layout-switcher">
-                  <button
-                    className="icon-button layout-switcher__trigger"
-                    type="button"
-                    aria-label="切换任务界面"
-                    aria-expanded={layoutMenuOpen}
-                    title="切换任务界面"
-                    onClick={() => setLayoutMenuOpen((current) => !current)}
-                  >
-                    <Shirt size={19} />
-                  </button>
-                  {layoutMenuOpen && (
-                    <div
-                      className="layout-switcher__menu"
-                      role="menu"
-                      aria-label="任务界面"
-                    >
-                      {HOME_LAYOUT_OPTIONS.map((layout) => (
-                        <button
-                          key={layout}
-                          type="button"
-                          data-layout-option={layout}
-                          role="menuitemradio"
-                          aria-checked={homeLayout === layout}
-                          className={homeLayout === layout ? "is-active" : ""}
-                          onClick={() => {
-                            onHomeLayoutChange(layout);
-                            setLayoutMenuOpen(false);
-                          }}
-                        >
-                          <i
-                            className={`layout-option__swatch swatch-${layout}`}
-                            aria-hidden="true"
-                          />
-                          <span className="layout-option__copy">
-                            <b>{HOME_LAYOUT_LABELS[layout]}</b>
-                            <small>{HOME_LAYOUT_DESCRIPTIONS[layout]}</small>
-                          </span>
-                          {homeLayout === layout && <CheckCheck size={16} />}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              )}
-              {user.role !== "admin" && (
-                <button
-                  className="icon-button notification-button"
-                  type="button"
-                  aria-label={`通知${unread ? `，${unread} 条未读` : ""}`}
-                  onClick={openNotificationDrawer}
-                >
-                  <Bell size={19} />
-                  {unread > 0 && <span>{unread > 9 ? "9+" : unread}</span>}
-                </button>
-              )}
-            </div>
+            {view === "home" ? <div id="dusk-header" /> :
+             <div><h1>{PAGE_TITLES[view]}</h1></div>}
           </header>
         ) : null}
 
@@ -1725,5 +1589,6 @@ export function AppShell({
         </div>
       )}
     </div>
+    </DuskContext.Provider>
   );
 }

@@ -308,7 +308,7 @@ function TongpinAIWorkspace({ user, initialSnapshot, initialStatus, persona, onP
   const [sidebarCollapsed, setSidebarCollapsed] = useState(
     () =>
       initialSession.sidebarCollapsed ??
-      window.matchMedia("(max-width: 760px)").matches,
+      window.matchMedia("(max-width: 1440px)").matches,
   );
   const toggleSidebar = useCallback(
     () => setSidebarCollapsed((current) => !current),

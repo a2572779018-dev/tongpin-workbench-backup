@@ -17,6 +17,7 @@ import { QuickCorner } from "./components/QuickCorner";
 import { QuickTaskPanel } from "./components/QuickTaskPanel";
 import "./styles.css";
 import "./quick-task.css";
+import "./dusk/dusk.css";
 
 const surface = new URLSearchParams(window.location.search).get("surface");
 if (surface === "quick-corner" || surface === "quick-panel") {

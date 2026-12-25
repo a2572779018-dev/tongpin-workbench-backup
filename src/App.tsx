@@ -17,8 +17,6 @@ import { LoraChainDashboard } from "./pages/LoraChainDashboard";
 import { MemberHome } from "./pages/MemberHome";
 import {
   isLaneHomeLayout,
-  readHomeLayout,
-  saveHomeLayout,
   type HomeLayout,
 } from "./lib/homeLayout";
 import {
@@ -50,22 +48,28 @@ export function App() {
     logout,
   } = useAuth();
   const [view, setView] = useState<AppView>("home");
-  const [homeLayout, setHomeLayout] = useState<HomeLayout>("lanes");
+  const homeLayout: HomeLayout = "lanes";
   const relationshipExitInFlight = useRef(false);
   const currentAccountRef = useRef(session?.user.id);
   currentAccountRef.current = session?.user.id;
 
-  const changeView = useCallback((nextView: AppView) => {
-    if (nextView === view || relationshipExitInFlight.current) return;
+  const changeView = useCallback((nextView: AppView, onAccepted?: () => void) => {
+    if (relationshipExitInFlight.current) return;
+    const enter = () => {
+      if (currentAccountRef.current !== session?.user.id) return;
+      onAccepted?.();
+      setView(nextView);
+    };
+    if (nextView === view) return enter();
     if (view === "ai" && session) {
       relationshipExitInFlight.current = true;
       const accountId = session.user.id;
-      void flushAiBeforeLeave(accountId).then(saved => { if (saved && currentAccountRef.current === accountId) setView(nextView); })
+      void flushAiBeforeLeave(accountId).then(saved => { if (saved) enter(); })
         .finally(() => { relationshipExitInFlight.current = false; });
       return;
     }
     if (view !== "relations" || !window.tongpin?.relationshipGraph) {
-      setView(nextView);
+      enter();
       return;
     }
 
@@ -73,7 +77,7 @@ export function App() {
     void window.tongpin.relationshipGraph
       .flushCurrent()
       .then((flushed) => {
-        if (flushed) setView(nextView);
+        if (flushed) enter();
       })
       .catch(() => undefined)
       .finally(() => {
@@ -99,11 +103,6 @@ export function App() {
   }, [loading, session, startupError, view]);
 
   useEffect(() => {
-    if (!session || session.user.role === "admin") return;
-    setHomeLayout(readHomeLayout(session.user.id));
-  }, [session?.user.id, session?.user.role]);
-
-  useEffect(() => {
     const root = document.documentElement;
     if (
       session &&
@@ -120,13 +119,6 @@ export function App() {
       delete root.dataset.homeLayout;
     };
   }, [homeLayout, loading, session, startupError, view]);
-
-  function changeHomeLayout(layout: HomeLayout) {
-    setHomeLayout(layout);
-    if (session && session.user.role !== "admin") {
-      saveHomeLayout(session.user.id, layout);
-    }
-  }
 
   let content;
 
@@ -240,7 +232,6 @@ export function App() {
             view={view}
             onViewChange={changeView}
             homeLayout={homeLayout}
-            onHomeLayoutChange={changeHomeLayout}
           >
             {content}
           </AppShell>

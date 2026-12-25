@@ -15,10 +15,10 @@ import reactFlowCss from "@xyflow/react/dist/style.css?inline";
 import { RelationshipMapApp } from "../features/relationship-map/RelationshipMapApp.jsx";
 import {
   graphStorageKeyForMember,
-  themeStorageKeyForMember,
 // @ts-expect-error The migrated storage module is covered by its own Vitest suite.
 } from "../features/relationship-map/data/graphStorage.js";
 import relationshipMapCss from "../features/relationship-map/relationship-map.css?inline";
+import duskGraphCss from "../dusk/graph.css?inline";
 import tongpinThemeCss from "../features/relationship-map/tongpin-theme.css?inline";
 import { useAuth } from "../auth/AuthContext";
 import { useNotificationToolbar } from "../components/NotificationToolbarContext";
@@ -97,7 +97,7 @@ function useRelationshipMapShadowMount(resetKey: string) {
     shadowRoot.replaceChildren();
 
     const style = document.createElement("style");
-    style.textContent = [reactFlowCss, relationshipMapCss, tongpinThemeCss, hostCss].join("\n");
+    style.textContent = [reactFlowCss, relationshipMapCss, tongpinThemeCss, hostCss, duskGraphCss].join("\n");
     const mount = document.createElement("div");
     mount.className = "relationship-map-mount";
     shadowRoot.append(style, mount);
@@ -216,11 +216,6 @@ export function RelationshipMapPage({
               storageKey={
                 previewMode ? graphStorageKeyForMember(userId) : undefined
               }
-              themeStorageKey={
-                previewMode
-                  ? themeStorageKeyForMember(userId)
-                  : "tongpin.relationship-map.theme.v1"
-              }
               notificationUnread={notificationToolbar?.unread ?? 0}
               onOpenNotifications={
                 notificationToolbar?.openNotificationDrawer
@@ -260,7 +255,6 @@ export function RelationshipMapReadOnlyView({
               key={viewerKey}
               readOnlyGraph={graph}
               readOnlyNote={note}
-              themeStorageKey="tongpin.relationship-map.boss-viewer.theme.v1"
             />,
             mountNode,
           )

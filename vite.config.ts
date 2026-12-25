@@ -1,3 +1,4 @@
+import { duskPalette } from "./scripts/dusk-real/palette";
 import { createReadStream, readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -38,7 +39,7 @@ function voiceCallVadAssets(): Plugin {
 
 export default defineConfig({
   base: "./",
-  plugins: [react(), voiceCallVadAssets()],
+  plugins: [duskPalette(), react(), voiceCallVadAssets()],
   server: {
     host: "127.0.0.1",
     port: 5173,

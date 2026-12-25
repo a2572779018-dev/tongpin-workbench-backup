@@ -1,0 +1,516 @@
+// Run via node_modules/.bin/electron scripts/dusk-real/check.cjs after vite build.
+// Test-only HTML outside dist; never attach to a user's profile, preload or API.
+const { app, BrowserWindow, session } = require("electron");
+const fs = require("node:fs"),
+  path = require("node:path"),
+  assert = require("node:assert/strict");
+const { pathToFileURL } = require("node:url");
+const root = path.resolve(__dirname, "../.."),
+  out = path.join(root, "artifacts/dusk");
+fs.mkdirSync(out, { recursive: true });
+const tmp = fs.mkdtempSync(path.join(out, "smoke-"));
+app.setPath("userData", tmp);
+app.dock?.hide();
+const wait = (n) => new Promise((r) => setTimeout(r, n));
+function fixture(role, dashboard) {
+  console.error = (...a) =>
+    console.warn("ERR", ...a.map((e) => (e instanceof Error ? e.message : String(e))));
+  const now = new Date(),
+    iso = now.toISOString(),
+    date = new Date(+now - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+  localStorage.setItem("tongpin:last-announced-release", "0.1.55");
+  const user = {
+    id: "11111111-1111-4111-8111-111111111111",
+    email: role + "@test.invalid",
+    name: "小秋",
+    role,
+    status: "active",
+    jobTitle: "产品经理",
+    avatarSeed: 1,
+    avatarVersion: 0,
+    hasCustomAvatar: false,
+    emailVerifiedAt: iso,
+    lastLoginAt: iso,
+    createdAt: iso,
+    updatedAt: iso,
+  };
+  const member = {
+    ...user,
+    id: "22222222-2222-4222-8222-222222222222",
+    name: "林舟",
+    role: "member",
+    email: "member@test.invalid",
+  };
+  const login = { user, accessToken: "offline-only", refreshToken: "offline-only" };
+  const tasks = ["doing", "todo", "done"].map((status, i) => ({
+    id: "task-" + i,
+    userId: user.id,
+    date,
+    status,
+    title: ["核对本周工作计划", "确认客户回访时间", "整理发布清单"][i],
+    details: "核对交付时间和负责人。",
+    priority: "p" + i,
+    origin: "self",
+    assignedBy: null,
+    assignmentId: null,
+    sourceTaskId: null,
+    assignmentDeliveredAt: null,
+    assignmentViewedAt: null,
+    completedAt: i === 2 ? iso : null,
+    createdAt: iso,
+    updatedAt: iso,
+  }));
+  tasks[1].assignedBy = member.id;
+  const subscribe = () => () => {},
+    yes = async () => true;
+  window.tongpin = {
+    apiUrl: "http://127.0.0.1:4318",
+    platform: "darwin",
+    versions: { app: "0.1.55", electron: "43.2.0" },
+    relationshipGraph: {
+      open: async () => ({ scopeToken: "offline", content: null, revision: 0 }),
+      release: yes,
+      flushCurrent: async () => !window.blockLeave,
+      onFlushRequest: subscribe,
+      save: async (p) => ({ revision: p.revision + 1 }),
+    },
+    session: {
+      load: async () => (role === "member" && !sessionStorage.signedIn ? null : JSON.stringify(login)),
+      save: yes,
+      clear: yes,
+    },
+    credentials: { list: async () => [], load: async () => null, save: yes, remove: yes },
+    notify: yes,
+    dismissNotification: yes,
+    onSystemResume: subscribe,
+    openLoraExplorer: yes,
+    onDesktopNoticeAcknowledge: subscribe,
+    onDesktopNoticeAction: (fn) => {
+      window.notice = fn;
+      return () => {
+        delete window.notice;
+      };
+    },
+    onDesktopNoticeDismiss: subscribe,
+    onUpdaterStatus: subscribe,
+  };
+  window.WebSocket = class extends EventTarget {
+    static CONNECTING = 0;
+    static OPEN = 1;
+    static CLOSED = 3;
+    readyState = 0;
+    constructor() {
+      super();
+      setTimeout(() => {
+        this.readyState = 1;
+        this.dispatchEvent(new Event("open"));
+      }, 20);
+    }
+    send(s) {
+      const data = JSON.stringify(
+        JSON.parse(s).type === "ping"
+          ? { type: "pong" }
+          : { type: "realtime:ready", data: { connected: true, heartbeat: true } },
+      );
+      setTimeout(() => this.dispatchEvent(new MessageEvent("message", { data })), 0);
+    }
+    close() {
+      this.readyState = 3;
+      this.dispatchEvent(new CloseEvent("close", { code: 1000 }));
+    }
+  };
+  const quota = {
+    limitTokens: 100000,
+    remainingTokens: 99900,
+    usedTokens: 100,
+    reservedTokens: 0,
+    inputTokens: 50,
+    outputTokens: 50,
+  };
+  const status = {
+    configured: true,
+    accessGranted: true,
+    quota,
+    defaultMode: "quick",
+    imageEnabled: false,
+    visionEnabled: true,
+    webSearchEnabled: false,
+  };
+  const yesterday = new Date(Date.parse(date) - 86400000).toISOString().slice(0, 10);
+  const history = tasks.map((task, i) => ({ ...task, id: "past-" + i, date: yesterday }));
+  const pending = history.filter((t) => t.status !== "done");
+  if (role === "member") {
+    [
+      "完善需求说明",
+      "整理会议纪要",
+      "跟进合作计划",
+      "检查上线清单",
+      "确认排期",
+      "核对交付时间",
+      "更新项目进展",
+      "确认物料清单",
+      "归档反馈记录",
+    ].forEach((title, index) => {
+      tasks.push({
+        ...tasks[0],
+        title,
+        id: "more-" + index,
+        priority: "p2",
+        status: index === 0 ? "doing" : index < 6 ? "todo" : "done",
+        updatedAt: new Date(now - index * 900000 - 1800000).toISOString(),
+      });
+    });
+  }
+  const summary = {
+    done: tasks.filter((t) => t.status === "done").length,
+    doing: tasks.filter((t) => t.status === "doing").length,
+    total: tasks.length,
+  };
+  const routes = {
+    "/relationship-graphs/me": { snapshot: null },
+    "/auth/me": { user },
+    "/auth/login": login,
+    "/notifications": { notifications: [] },
+    "/contacts": { unread: 0, contacts: [] },
+    "/tasks/task-1/assignment-viewed": { ok: true },
+    "/tasks": { tasks },
+    "/tasks/summary": {
+      summary: Object.fromEntries(
+        Array.from({ length: 7 }, (_, i) => {
+          const d = new Date(date);
+          d.setUTCDate(d.getUTCDate() + i - ((d.getUTCDay() + 6) % 7));
+          return [
+            d.toISOString().slice(0, 10),
+            d.toISOString().startsWith(date)
+              ? summary
+              : {
+                  total: [8, 7, 6, 9, 7, 0, 0][i],
+                  done: [2, 5, 3, 4, 1, 0, 0][i],
+                  doing: [1, 1, 2, 3, 1, 0, 0][i],
+                },
+          ];
+        }),
+      ),
+    },
+    "/tasks/assignments/pending": { assignments: [] },
+    "/tasks/backlog": { tasks: pending, targetDate: date, total: pending.length, nextCursor: null },
+    "/tasks/sync-to-today": { tasks: history, syncedTaskIds: [] },
+    "/boss/team": { members: [{ user: member, ...summary, completionRate: 33 }] },
+    "/boss/notification-dispatches": { dispatches: [] },
+    ["/boss/members/" + member.id + "/tasks"]: { tasks },
+    "/boss/relationship-graphs": { members: [{ user: member, snapshot: null }] },
+    "/boss/lora-chain/daily-popup/claim": { shouldOpen: false },
+    "/boss/work-reports/claim": { shouldOpen: false },
+    "/boss/lora-chain/dashboard": dashboard,
+    "/admin/users": {
+      users: [
+        { ...member, taskCount: 3 },
+        { ...user, taskCount: 0 },
+      ],
+    },
+    "/admin/ai/harness": { harness: null },
+    "/admin/ai/members": { members: [{ ...member, quota }] },
+    "/admin/ai/observability": {
+      generatedAt: iso,
+      totals: { requests: 0, successRate: 0, averageLatencyMs: 0 },
+      slices: [],
+      alerts: [],
+      alertHistory: [],
+    },
+    "/admin/ai/provider": { provider: null },
+    "/admin/ai/video": { settings: null, pending: [] },
+    "/ai/workspace-v2/bootstrap": { schemaVersion: 1 },
+    "/ai/workspace": { schemaVersion: 1, revision: 0, updatedAt: null, state: null },
+    "/ai/status": status,
+    "/ai/availability": { status, check: { state: "reachable", checkedAt: iso } },
+    "/ai/persona": { revision: 1, profile: { name: "立夏", onboardingComplete: true, expression: "none" } },
+  };
+  window.offlineCalls = [];
+  window.fetch = async (input, init) => {
+    const u = new URL(input.url || String(input), location.href),
+      k = u.pathname.replace(/^\/api/, "");
+    window.offlineCalls.push(k);
+    if (k === "/auth/login") sessionStorage.signedIn = "yes";
+    if (k === "/tasks" && u.searchParams.get("date") === yesterday) return Response.json({ tasks: history });
+    if (k === "/ai/workspace" && init?.method === "PUT") {
+      const b = JSON.parse(init.body);
+      routes[k] = { ...routes[k], revision: b.expectedRevision + 1, state: b.state, updatedAt: iso };
+    }
+    if (!(k in routes)) return Response.json({ error: { message: "未模拟该请求" } }, { status: 404 });
+    return Response.json(routes[k]);
+  };
+}
+async function run(role, views) {
+  const dist = path.resolve(root, process.env.DUSK_DIST || "dist/renderer"),
+    file = path.join(tmp, role + ".html");
+  const dashboard = JSON.parse(fs.readFileSync(path.join(root, "scripts/fixtures/lora-dashboard.json")));
+  const init =
+    '<base href="' +
+    pathToFileURL(dist + "/").href +
+    '"><script>(' +
+    fixture.toString() +
+    ")(" +
+    JSON.stringify(role) +
+    "," +
+    JSON.stringify(dashboard) +
+    ")</script>";
+  fs.writeFileSync(
+    file,
+    fs.readFileSync(path.join(dist, "index.html"), "utf8").replace("<head>", () => "<head>" + init),
+  );
+  const partition = "dusk-test-" + role,
+    errors = [];
+  session
+    .fromPartition(partition)
+    .webRequest.onBeforeRequest({ urls: ["http://*/*", "https://*/*", "ws://*/*", "wss://*/*"] }, (d, cb) => {
+      errors.push("external " + new URL(d.url).origin);
+      cb({ cancel: true });
+    });
+  const w = new BrowserWindow({
+    width: 1160,
+    height: 900,
+    frame: false,
+    show: false,
+    webPreferences: {
+      partition,
+      sandbox: true,
+      contextIsolation: true,
+      nodeIntegration: false,
+      backgroundThrottling: false,
+    },
+  });
+  const wc = w.webContents;
+  wc.on("console-message", (event) => {
+    if (event.level === "error" || event.message.startsWith("ERR"))
+      console.warn(role, event.message.slice(0, 360));
+  });
+  const js = (s) => wc.executeJavaScript(s),
+    q = (s) => "document.querySelector(" + JSON.stringify(s) + ")";
+  const until = async (condition) => {
+    for (let i = 0; i < 80; i++) {
+      if (await js("!!(" + condition + ")")) return;
+      await wait(75);
+    }
+    throw Error(role + " timeout " + condition);
+  };
+  const find = (s) => until(q(s)),
+    click = async (s) => {
+      await find(s);
+      await js(q(s) + ".click()");
+      await wait(150);
+    };
+  const shot = async (n) => {
+    await wait(380);
+    const img = await wc.capturePage();
+    assert(!img.isEmpty());
+    fs.writeFileSync(
+      path.join(out, role + "-" + n + ".png"),
+      img.resize({ width: w.getContentSize()[0] }).toPNG(),
+    );
+  };
+  async function escape() {
+    await js(
+      'document.activeElement.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true,cancelable:true}))',
+    );
+    await wait(150);
+    await js('document.querySelector("dialog.dusk-dialog[open]")?.requestClose()');
+    await until('!document.querySelector("dialog.dusk-dialog[open]")');
+  }
+  try {
+    await w.loadFile(file);
+    if (role === "member") {
+      await find(".auth-page input[type=email]");
+      await wc.capturePage();
+      await shot("login");
+      await js(`for (const [type,val] of [["email","member@test.invalid"],["password","OfflineDemo12"]]){
+        const el=document.querySelector('.auth-page input[type='+type+']');
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,val);
+        el.dispatchEvent(new Event('input',{bubbles:true}));
+      }`);
+      await wait(80);
+      await click(".auth-page [type=submit]");
+      await until("offlineCalls.includes('/auth/login')");
+    }
+    await find(".dusk-pages button[data-view]");
+    assert.deepEqual(
+      await js(
+        "[...document.querySelectorAll('.dusk-pages button[data-view]')].map(x=>x.dataset.view).sort()",
+      ),
+      [...views, ...(role === "admin" ? [] : ["overview", "calendar"])].sort(),
+    );
+    await wc.capturePage();
+    await shot("main");
+    if (role === "member") {
+      assert(
+        await js(
+          "!document.querySelector('.dusk-sync,.dusk-user,.dusk-nav .user-avatar') && !document.body.innerText.includes('即时通知已连接')",
+        ),
+      );
+      await find(".dusk-hours");
+      await click(".task-backlog-entry>button");
+      await find(".task-backlog-panel");
+      await shot("backlog");
+      await escape();
+      await until("!document.querySelector('.task-backlog-panel')");
+      await click("#dusk-header .new");
+      await find(".dusk-compose");
+      await shot("new");
+      await escape();
+      await click('[data-view="calendar"]');
+      await find(".dusk-week");
+      await shot("calendar");
+      await click('[data-view="home"]');
+      await shot("board");
+      assert(
+        await js(
+          "!document.querySelector('.layout-switcher,.lane-task .user-avatar,.lane-task__copy small')",
+        ),
+      );
+      await find(".lane-task");
+      await click(".lane-task__copy");
+      await find(".task-editor textarea");
+      assert(
+        await js(
+          `['任务标题','任务说明','任务日期','优先级'].every(t=>document.querySelector('.task-editor').textContent.includes(t)) && !document.body.innerText.includes('参考素材')`,
+        ),
+      );
+      await js("window.dispatchEvent(new KeyboardEvent('keydown',{key:'k',metaKey:true,cancelable:true}))");
+      assert(!(await js("document.querySelector('dialog[open]')!==null")));
+      await shot("detail");
+      await click('.task-editor button[aria-label="关闭"]');
+      await click(".dusk-step");
+      await find(".past-sync-bar");
+      await click(".past-sync-day-toggle");
+      await shot("past");
+      assert.equal(
+        await js("document.querySelectorAll('.lane-task .past-task-check.is-selected').length"),
+        2,
+      );
+      await click(".past-sync-day-toggle");
+      const savedTitle = await js("document.querySelector('.lane-dashboard__summary h1').textContent");
+      await click("#dusk-header .new");
+      await find(".dusk-compose");
+      await escape();
+      assert.equal(await js("document.querySelector('.lane-dashboard__summary h1').textContent"), savedTitle);
+      await click('[data-view="overview"]');
+      await click(".dusk-metrics button");
+      await find("dialog.dusk-dialog .dusk-results button");
+      await shot("metrics");
+      await click("dialog.dusk-dialog .dusk-results button");
+      await find(".task-editor input[readonly]");
+      await find(".task-editor select:disabled");
+      await click('.task-editor button[aria-label="关闭"]');
+      for (const i of [0, 1, 0, 1]) {
+        const btn = "document.querySelectorAll('.dusk-toggles button')[" + i + "]";
+        const old = await js(btn + ".ariaPressed");
+        await js(btn + ".click()");
+        await wait(360);
+        assert.equal(await js(btn + ".ariaPressed"), old === "true" ? "false" : "true");
+      }
+      await click(".dusk-gear");
+      const slider = q("dialog.dusk-dialog input[type=range]");
+      await until(slider);
+      assert.deepEqual(await js("[@.min,@.max,@.value]".replaceAll("@", slider)), ["0", "90", "68"]);
+      await js(
+        `{const el=${slider};Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,"37");el.dispatchEvent(new Event('input',{bubbles:true}));}`,
+      );
+      await wait(120);
+      assert.equal(await js(slider + ".value"), "37");
+      await js(
+        `(async()=>{const c=document.createElement('canvas');c.width=480;c.height=640;const ctx=c.getContext('2d'),g=ctx.createLinearGradient(0,0,0,640);g.addColorStop(0,'#86b7ac');g.addColorStop(1,'#1b1f44');ctx.fillStyle=g;ctx.fillRect(0,0,480,640);const b=await new Promise(r=>c.toBlob(r)),d=new DataTransfer();d.items.add(new File([b],'dusk.png',{type:'image/png'}));const el=document.querySelector('dialog.dusk-dialog input[type=file]');el.files=d.files;el.dispatchEvent(new Event('change',{bubbles:true}));})()`,
+      );
+      await until("document.documentElement.dataset.photo==='yes'");
+      await wait(450);
+      await shot("settings");
+      await escape();
+      await shot("custom");
+      await w.loadFile(file);
+      await until("document.documentElement.dataset.photo==='yes'");
+      await click(".dusk-gear");
+      await until(slider);
+      assert.equal(await js(slider + ".value"), "37");
+      await escape();
+      w.setContentSize(880, 610);
+      await shot("compact");
+      await click('[data-view="home"]');
+      await shot("small-board");
+      assert(
+        await js(
+          "[...document.querySelectorAll('.dusk-scrollside,.app-content,.lane-dashboard')].every(el=>el.scrollWidth<=el.clientWidth+1)",
+        ),
+      );
+      await click(".compact-calendar__trigger");
+      await find(".compact-calendar__popover");
+      await shot("small-date");
+      await click(".compact-calendar__trigger");
+      w.setContentSize(1160, 900);
+    }
+    const selectors = {
+      home: ".lane-task",
+      admin: ".admin-page",
+      boss: ".boss-page",
+      "member-graphs": ".member-graphs-page",
+      "lora-chain": ".lora-dashboard-page",
+      relations: ".relationship-map-page",
+      ai: ".tp-ai-page",
+      "admin-ai": ".tp-ai-admin-nav",
+    };
+    for (const name of views) {
+      await click('.dusk-pages button[data-view="' + name + '"]');
+      if (name === "relations" && (await js("!!document.querySelector('dialog .dusk-positive')")))
+        await click("dialog .dusk-positive");
+      await find(selectors[name]);
+      await shot(name);
+      if (name === "relations") {
+        await until(
+          "!!document.querySelector('.relationship-map-host')?.shadowRoot?.querySelector('.privacy-button')",
+        );
+        assert(
+          await js(
+            "!document.querySelector('.relationship-map-host').shadowRoot.querySelector('.style-button')",
+          ),
+        );
+        await js("window.blockLeave=true");
+        const openAssignment =
+          "window.notice({type:'open-task',taskId:'task-1',date:" +
+          JSON.stringify(
+            await js("new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISOString().slice(0,10)"),
+          ) +
+          "})";
+        await js(openAssignment);
+        await wait(250);
+        assert(
+          await js(
+            "!window.offlineCalls.includes('/tasks/task-1/assignment-viewed')&&!!document.querySelector('.relationship-map-host')",
+          ),
+        );
+        await js("window.blockLeave=false");
+        await js(openAssignment);
+        await until("window.offlineCalls.includes('/tasks/task-1/assignment-viewed')");
+        await find(".lane-task.is-highlighted");
+        await shot("assigned");
+      }
+    }
+    assert.deepEqual(errors, []);
+    console.log("PASS", role, views.join(","));
+  } catch (e) {
+    await shot("failure");
+    console.error(await js("document.body.innerText.slice(0,420)"), errors);
+    throw e;
+  } finally {
+    w.destroy();
+  }
+}
+app.on("window-all-closed", () => {});
+app
+  .whenReady()
+  .then(async () => {
+    await run("member", ["home", "relations", "ai"]);
+    await run("boss", ["home", "boss", "member-graphs", "lora-chain", "ai"]);
+    await run("admin", ["admin", "admin-ai"]);
+    app.exit(0);
+  })
+  .catch((e) => {
+    console.error(e);
+    app.exit(1);
+  });

@@ -11,7 +11,6 @@ import {
 } from "lucide-react";
 import { useAuth } from "../auth/AuthContext";
 import { useNoticeCenter } from "../components/NoticeCenter";
-import { UserAvatar } from "../components/UserAvatar";
 import { formatTime } from "../lib/date";
 import { normalizeUser } from "../lib/user";
 import type { User, UserRole, UserStatus } from "../types";
@@ -337,7 +336,6 @@ export function AdminConsole() {
               return (
                 <article className="account-row" key={user.id}>
                   <div className="account-person">
-                    <UserAvatar user={user} className="square-avatar" />
                     <span>
                       <b>
                         {user.name}
