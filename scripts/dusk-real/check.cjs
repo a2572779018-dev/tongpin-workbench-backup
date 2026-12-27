@@ -26,14 +26,17 @@ function fixture(role, dashboard) {
         "2026-08-14T14:43:00.000Z";
     const hourly = (values) => values.map((n, i) => ({ hour: String(i).padStart(2, "0"), count: String(n) }));
     dashboard.transactions.hourly = hourly(sample);
-    dashboard.transactions.todayTotal = String(sample.reduce((a, b) => a + b, 0));
+    dashboard.transactions.todayTotal = String(sample.reduce((a, b) => a + b, 0)) + "+";
+    dashboard.transactions.yesterdayTotal = "123456+";
+    dashboard.transactions.successRateLabel = "≈99.99%";
+    dashboard.price.priceUsdt = "0.01234567";
     const nodes = [0, 0, 1, 0, 1, 0, 1, 2, 1, 2, 3, 4, 0, 1, 5, 3, 4, 3, 2, 1, 4, 5, 2, 0];
     dashboard.nodes.hourly = hourly(nodes);
     dashboard.nodes.todayCount = String(nodes.reduce((a, b) => a + b, 0));
   }
   const now = new Date(),
     iso = now.toISOString(),
-    date = new Date(+now - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+    date = new Date(+now + 8 * 3600000).toISOString().slice(0, 10);
   localStorage.setItem("tongpin:last-announced-release", "0.1.55");
   const user = {
     id: "11111111-1111-4111-8111-111111111111",
@@ -217,6 +220,26 @@ function fixture(role, dashboard) {
     doing: tasks.filter((t) => t.status === "doing").length,
     total: tasks.length,
   };
+  // Keep simulated working hours inside this isolated renderer.
+  const RealDate = Date;
+  window.shiftTime = (time) => {
+    window.Date = time ? class extends RealDate {
+      constructor(...args) {
+        if (args.length) super(...args);
+        else super(date + "T" + time + "+08:00");
+      }
+    } : RealDate;
+    window.dispatchEvent(new Event("focus"));
+  };
+  const dayReport = {
+    period: { startDate: yesterday, endDate: yesterday },
+    summary: { people: 2, activePeople: 1, selfCreated: 2, assigned: 1, completed: 2, doing: 1,
+      scheduledDone: 2, planned: 5, completionRate: 40 },
+    members: [member, second].map((person, index) => ({
+      user: person, planned: index ? 0 : 5, scheduledDone: index ? 0 : 2, doing: index ? 0 : 1,
+      selfCreated: index ? 0 : 2, completed: index ? 0 : 2, assigned: index ? 0 : 1,
+    })),
+  };
   const routes = {
     "/relationship-graphs/me": { snapshot: null },
     "/auth/me": { user },
@@ -282,7 +305,9 @@ function fixture(role, dashboard) {
     },
     "/boss/relationship-graphs": { members: [{ user: member, snapshot: null }] },
     "/boss/lora-chain/daily-popup/claim": { shouldOpen: false },
-    "/boss/work-reports/claim": { shouldOpen: false },
+    "/boss/work-reports/claim": { shouldOpen: false, report: {
+      reportDate: date, generatedAt: iso, status: {readAt: iso}, daily: dayReport, weekly: dayReport, monthly: dayReport,
+    } },
     "/boss/lora-chain/dashboard": dashboard,
     "/admin/users": {
       users: [
@@ -331,6 +356,9 @@ function fixture(role, dashboard) {
       if (k === "/boss/team") return Response.json({ members: [] });
     }
     if (k === "/auth/login") sessionStorage.signedIn = "yes";
+    if (window.mixedReasons && k === "/tasks/sync-to-today") {
+      return Response.json({ tasks: history, syncedTaskIds: ["past-0"], unavailableTaskIds: ["past-1"] });
+    }
     if (k === "/tasks" && u.searchParams.get("date") === yesterday) return Response.json({ tasks: history });
     if (k === "/ai/workspace" && init?.method === "PUT") {
       const b = JSON.parse(init.body);
@@ -582,6 +610,26 @@ async function run(role, views) {
     );
     await wc.capturePage();
     await shot("main");
+    if (role === "boss") {
+      await click('[aria-label="工作汇报"]');
+      await click('.work-report-pending button');
+      await find('.work-report-dialog');
+      await js("window.shiftTime('15:03:11')");
+      await until("document.querySelector('#work-report-title').textContent==='BOSS，下午好'");
+      await shot("report");
+      await js("window.shiftTime('10:01:00')");
+      await until("document.querySelector('#work-report-title').textContent==='BOSS，早上好'");
+      for (const width of [930, 880, 1160]) {
+        w.setContentSize(width, width === 1160 ? 900 : 610);
+        await wait(280);
+        assert(await js(`[...document.querySelectorAll(".work-report-member__nudge")].every(el =>
+          el.getBoundingClientRect().right <= document.querySelector(".work-report-dialog").getBoundingClientRect().right)`));
+        if (width === 880) await shot("report-small");
+      }
+      await js("window.shiftTime(null)");
+      await click('.work-report-close');
+      assert(await js("!window.offlineCalls.some(k=>/work-reports\\/(current|nudge)/.test(k))"));
+    }
     if (role === "member") {
       assert(
         await js(
@@ -606,20 +654,23 @@ async function run(role, views) {
       await wait(550);
       await checkRows();
       await shot("wide-board");
-      await click(".focus-start");
-      await until("document.querySelector('.focus-start').ariaLabel.includes('24:')");
-      await click(".focus-start");
-      const paused = await js("document.querySelector('.focus-start').ariaLabel");
-      assert(paused.includes("继续"));
-      await click(".focus-start");
-      await find(".focus-widget[data-running=true]");
+      const verifyShift = async (time, expected) => {
+        await js("window.shiftTime('" + time + "')");
+        await until("document.querySelector('.focus-widget')?.ariaLabel===" + JSON.stringify(expected));
+        assert(await js("!document.querySelector('.focus-widget button')"));
+      };
+      await verifyShift("09:59:59", "距上班 00:00:01");
+      await verifyShift("10:00:00", "距午休 02:30:00");
+      await verifyShift("12:30:00", "午休剩余 01:00:00");
+      await shot("lunch");
+      await verifyShift("13:30:00", "距下班 05:30:00");
       await click(".dusk-step");
       await find(".past-sync-bar");
-      await until("!document.querySelector('.focus-start')");
+      await until("!document.querySelector('.focus-widget')");
       await click(".dusk-step:last-of-type");
       await find(".focus-widget[data-running=true]");
-      await click(".focus-reset");
-      await find('.focus-start[aria-label$="25:00"]');
+      await verifyShift("19:00:00", "已下班");
+      await js("window.shiftTime(null)");
       await click(".compact-calendar__trigger");
       await find(".pick-track");
       await shot("week");
@@ -635,7 +686,7 @@ async function run(role, views) {
       assert(await js("!document.querySelector('.focus-widget')"));
       await shot("month");
       await click(".pick-nav button:nth-child(2)");
-      await find(".focus-start");
+      await find(".focus-widget");
       await click(".compact-calendar__trigger");
       await click(".pick-footer button");
       await find(".dusk-compose");
@@ -749,6 +800,13 @@ async function run(role, views) {
         2,
       );
       await click(".past-sync-day-toggle");
+      await js("window.mixedReasons=true; window.dispatchEvent(new Event('tongpin:task-sync'))");
+      await until("document.querySelectorAll('.carryover-reason').length===2");
+      assert(await js("!document.querySelector('.lane-task .past-task-check, .past-sync-day-toggle')"));
+      assert(await js("document.querySelector('.past-sync-bar small').textContent.includes('今日已有 1 项')"));
+      await shot("past-reasons");
+      await js("window.mixedReasons=false; window.dispatchEvent(new Event('tongpin:task-sync'))");
+      await find(".past-sync-day-toggle");
       const savedTitle = await js("document.querySelector('.lane-dashboard__summary h1').textContent");
       await click("#dusk-header .new");
       await find(".dusk-compose");
@@ -876,6 +934,8 @@ async function run(role, views) {
         await until("document.querySelectorAll('.dots-hour').length===48");
         assert.equal(await js("document.querySelectorAll('.dots-hour[data-kind=future]').length"), 2);
         assert.equal(await js("document.querySelectorAll('.lora-data-table').length"), 2);
+        assert(await js(`[...document.querySelectorAll(".lora-kpi-grid :is(b,strong)")].every(el=>
+          el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1)`));
         await js("document.querySelector('.lora-chart-grid').scrollIntoView({block:'center'})");
         await wait(410);
         await shot("dot-charts");
@@ -898,7 +958,7 @@ async function run(role, views) {
         send("mouseUp", 8);
         await find(".hourly-dots[data-zoom=true]");
         await wait(500);
-        assert.equal(await js("document.querySelector('.dots-summary strong').textContent"), "70");
+        assert.equal(await js("document.querySelector('.dots-summary strong').textContent"), "70+");
         await shot("dot-zoom");
         await click(".dots-summary button");
         await until("!document.querySelector('.hourly-dots[data-zoom=true]')");
@@ -999,7 +1059,7 @@ async function run(role, views) {
         const openAssignment =
           "window.notice({type:'open-task',taskId:'task-1',date:" +
           JSON.stringify(
-            await js("new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISOString().slice(0,10)"),
+            await js("new Date(Date.now()+8*3600000).toISOString().slice(0,10)"),
           ) +
           "})";
         await js(openAssignment);

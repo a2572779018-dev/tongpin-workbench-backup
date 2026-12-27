@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { daySelectionSources, syncPastTaskGroups } from "./taskCarryoverClient";
+import { dayCarryoverView, daySelectionSources, syncPastTaskGroups } from "./taskCarryoverClient";
 
 describe("history batch result reconciliation", () => {
   it("keeps the failed date selected, without resending an earlier successful date", async () => {
@@ -42,4 +42,33 @@ it("maps historical cards to the current copy without selecting done or already 
   expect([...sources.keys()]).toEqual(["a", "b"]);
   expect(sources.get("a")).toEqual({ id: "new-a", date: "2026-11-01" });
   expect([...daySelectionSources(status).keys()]).toEqual(["b"]);
+});
+
+it("keeps each reason separate from selection and counts only distinct eligible copies", () => {
+  const tasks = ["a", "b", "c", "d", "e", "f"].map(id => ({ id, date: "2026-12-21", status: id === "e" ? "done" : "doing" }));
+  const next = { id: "next", date: "2026-12-22" };
+  const view = dayCarryoverView(tasks, {
+    tasks: tasks.slice(0, 4), syncedTaskIds: ["c"], unavailableTaskIds: ["a", "b", "d"],
+    continuationSources: { a: next, b: next },
+  });
+  expect(view.sources.size).toBe(2);
+  expect(view.available).toEqual([next]);
+  expect([...view.reasons]).toEqual([["c", "今日已有"], ["d", "历史副本"], ["f", "状态已变"]]);
+  expect(view.summary).toBe("可结转 1 项 · 今日已有 1 项 · 历史副本 1 项 · 状态已变 1 项");
+});
+
+it("does not mislabel synced tasks as the empty state or allow hidden items in select all", () => {
+  const tasks = ["1", "2"].map(id => ({ id, date: "2026-12-21", status: "todo" }));
+  const result = { tasks, syncedTaskIds: ["1"] };
+  expect(dayCarryoverView([tasks[0]], result).summary).toBe("今日已有 1 项");
+  expect(dayCarryoverView([], result).available).toHaveLength(0);
+  expect(dayCarryoverView([], result).summary).toBe("当日没有未完成任务");
+  expect(dayCarryoverView(tasks).reasons.size).toBe(0);
+});
+
+it("does not claim that a duplicate of a still-selectable task is already in today", () => {
+  const tasks = ["a", "b"].map(id => ({ id, sourceTaskId: "prior", date: "2026-12-21", status: "todo" }));
+  const view = dayCarryoverView(tasks, { tasks, syncedTaskIds: ["b"] });
+  expect(view.available.map(t => t.id)).toEqual(["a"]);
+  expect(view.reasons.get("b")).toBe("历史副本");
 });

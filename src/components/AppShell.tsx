@@ -460,6 +460,7 @@ export function AppShell({
     setWorkReportOpen(false);
     setDrawerTab("reports");
     setWorkReportError("");
+    if (workReport.status?.readAt) return;
     void api<{ report: BossWorkReportBundle }>(
       "/api/boss/work-reports/current/dismiss",
       { method: "PATCH" },
@@ -1403,11 +1404,11 @@ export function AppShell({
                   </div>
                 )
               ) : drawerTab === "reports" ? (
-                workReport?.status && !workReport.status.readAt ? (
+                workReport?.status ? (
                   <div className="work-report-pending">
                     <span>
                       <ClipboardCheck size={22} />
-                      <b>待阅读</b>
+                      <b>{workReport.status.readAt ? "已阅读" : "待阅读"}</b>
                     </span>
                     <h3>{automaticWorkReportLabel(workReport.reportDate)}</h3>
                     <p>
@@ -1437,7 +1438,7 @@ export function AppShell({
                     <span>
                       <ClipboardCheck size={25} />
                     </span>
-                    <h3>今日汇报已阅读</h3>
+                    <h3>暂无工作汇报</h3>
                   </div>
                 )
               ) : (
@@ -1464,7 +1465,7 @@ export function AppShell({
         />
       )}
 
-      {workReportOpen && workReport && !workReport.status?.readAt && (
+      {workReportOpen && workReport && user.role === "boss" && (
         <BossWorkReportModal
           report={workReport}
           busy={workReportBusy}

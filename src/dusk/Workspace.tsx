@@ -1,3 +1,4 @@
+import { Greeting } from "./OfficeClock";
 import { useContext, useLayoutEffect, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import {
@@ -11,7 +12,7 @@ import {
   Clock3,
   CircleCheck,
 } from "lucide-react";
-import { addDays, fromDateKey, greetingByHour, toDateKey } from "../lib/date";
+import { addDays, fromDateKey, toDateKey } from "../lib/date";
 import type { Task, TaskStatus, User } from "../types";
 import { DuskContext, Sheet } from "./DuskNav";
 
@@ -140,7 +141,7 @@ export function DuskTasks({
           {overview ? (
             <>
               <h1>
-                {greetingByHour()}，{user.name}
+                <Greeting />，{user.name}
               </h1>
               <div className="dusk-subline">
                 <div className="subtitle">

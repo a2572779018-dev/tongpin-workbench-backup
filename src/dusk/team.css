@@ -495,3 +495,91 @@
 .app-frame .task-history-owner > span:not(.user-avatar) {
   overflow-wrap: anywhere;
 }
+
+/* The report is opened from the bell, outside .boss-page. */
+.app-frame .work-report-dialog {
+  background: #19191d;
+  border: var(--hair);
+  border-radius: 21px;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  box-shadow: 0 25px 90px #0008;
+}
+.app-frame .work-report-header {
+  align-items: center;
+  padding: 21px 24px;
+  background: linear-gradient(115deg, #302d37, #212125 68%);
+}
+.app-frame .work-report-eyebrow {
+  background: none;
+  color: #c1bcca;
+  font: 500 13px Geist, "PingFang SC", sans-serif;
+  border: none;
+  padding: 0;
+}
+.app-frame .work-report-header h2 {
+  font: 600 30px/1.28 Geist, "PingFang SC", sans-serif;
+  margin: 5px 0;
+  letter-spacing: 0;
+}
+.app-frame .work-report-header p,
+.app-frame .work-report-kpis span {
+  color: #bcbcc6;
+  font-weight: 500;
+  font-size: 13px;
+}
+.app-frame .work-report-overview,
+.app-frame .work-report-footer,
+.app-frame .work-report-pending {
+  background: #1c1c20;
+}
+.app-frame .work-report-kpis article {
+  background: #242429;
+  border: var(--hair);
+  box-shadow: none;
+  min-height: 77px;
+}
+.app-frame .work-report-kpis b { font: 550 28px Geist, sans-serif; }
+.app-frame .work-report-donut { background: none; border: none; }
+.app-frame .work-report-donut__track { stroke: #34343b; }
+.app-frame .work-report-donut__value { stroke: #96dabb; }
+.app-frame .work-report-donut:nth-child(2) .work-report-donut__value { stroke: #91bbff; }
+.app-frame .work-report-member { border-bottom: var(--hair); }
+.app-frame .work-report-member:nth-child(even) { background: #ffffff03; }
+.app-frame .work-report-member__person > .work-report-avatar { place-items: center; }
+.app-frame .work-report-member__bar {
+  background: #333338;
+  border: none;
+  border-radius: 99px;
+  height: 6px;
+}
+.app-frame .work-report-member__bar i { background: #8bd7b2; }
+.app-frame :is(.work-report-close,.work-report-member__nudge,.work-report-pending button) {
+  background: #2c2c32;
+  border: var(--hair);
+  box-shadow: none;
+  font-weight: 500;
+}
+.app-frame .work-report-footer button {
+  background: #eeeeef;
+  color: #18181b;
+  border: none;
+  box-shadow: none;
+  border-radius: 22px;
+  font-weight: 550;
+}
+.app-frame .work-report-footer [role="alert"] { display: block; color: #ffaca8; }
+@media (min-width:901px) and (max-width:1020px) {
+  .app-frame .work-report-content { grid-template-columns: 250px minmax(0, 1fr); }
+  .app-frame .work-report-member {
+    grid-template-columns: minmax(106px, 1fr) minmax(165px, 1.3fr) minmax(48px, .5fr) 48px 72px;
+    gap: 9px;
+  }
+}
+@media (max-width:900px) {
+  .app-frame .work-report-overview { grid-template-columns: 1fr 1fr; }
+  .app-frame .work-report-explain { grid-column: 1/-1; margin: 0; }
+  .app-frame .work-report-content { grid-auto-rows: max-content; }
+  .app-frame .work-report-charts { align-items: center; }
+  .app-frame .work-report-donut { width: min(100%, 136px); justify-self: center; }
+}

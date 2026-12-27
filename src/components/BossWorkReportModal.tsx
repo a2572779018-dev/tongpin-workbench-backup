@@ -1,3 +1,4 @@
+import { Greeting } from "../dusk/OfficeClock";
 import { BellRing, CheckCheck, X } from "lucide-react";
 import { UserAvatar } from "./UserAvatar";
 import type { BossWorkReportBundle, BossWorkReportSection } from "../types";
@@ -86,6 +87,7 @@ export function BossWorkReportModal({
   nudgingMemberId: string;
   nudgedMemberIds: ReadonlySet<string>;
 }) {
+  const read = Boolean(report.status?.readAt);
   const kind = automaticWorkReportKind(report.reportDate);
   const section = report[kind];
   const reportLabel = automaticWorkReportLabel(report.reportDate);
@@ -107,17 +109,14 @@ export function BossWorkReportModal({
         <header className="work-report-header">
           <div>
             <span className="work-report-eyebrow">{reportLabel}</span>
-            <h2 id="work-report-title">BOSS，早上好</h2>
-            <p>
-              以下是员工{kind === "daily" ? "昨日" : kind === "weekly" ? "上周" : "上月"}
-              （{periodLabel(section)}）工作进度{kind === "daily" ? "汇报" : "总结"}
-            </p>
+            <h2 id="work-report-title">BOSS，<Greeting /></h2>
+            <p>{periodLabel(section)}</p>
           </div>
           <button
             className="work-report-close"
             type="button"
-            aria-label="关闭并留存在铃铛"
-            title="关闭并留存在铃铛"
+            aria-label={read ? "关闭汇报" : "关闭并保留未读"}
+            title={read ? "关闭汇报" : "关闭并保留未读"}
             disabled={busy}
             onClick={onClose}
           >
@@ -204,11 +203,15 @@ export function BossWorkReportModal({
         </div>
 
         <footer className="work-report-footer">
-          <span>{error || "关闭后会留存在铃铛中"}</span>
-          <button type="button" disabled={busy} onClick={onRead}>
-            <CheckCheck size={18} />
-            {busy ? "正在确认…" : "我已阅读"}
-          </button>
+          <span role={error ? "alert" : undefined}>{error || (read ? "" : "关闭后可在工作汇报中查看")}</span>
+          {read ? (
+            <button type="button" onClick={onClose}>关闭</button>
+          ) : (
+            <button type="button" disabled={busy} onClick={onRead}>
+              <CheckCheck size={18} />
+              {busy ? "正在确认…" : "我已阅读"}
+            </button>
+          )}
         </footer>
       </section>
     </div>

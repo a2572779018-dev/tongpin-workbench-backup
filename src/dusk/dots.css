@@ -324,3 +324,20 @@
   white-space: normal;
   overflow-wrap: anywhere;
 }
+
+.app-frame .lora-dashboard-page .lora-kpi-grid :is(b,span,strong) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
+  overflow: visible;
+}
+.app-frame .lora-dashboard-page .lora-kpi-grid b { line-height: 1.55; }
+.app-frame .lora-kpi-grid > article { container-type: inline-size; }
+.app-frame .lora-dashboard-page .lora-price-kpi strong {
+  font-size: clamp(19px, 16cqw, 30px);
+  font-variant-numeric: tabular-nums;
+}
+.app-frame .lora-dashboard-page .lora-dashboard-sync.is-stale {
+  color: #f0b886;
+  background: #f6ae6810;
+}

@@ -12,6 +12,7 @@ type Props = {
   total: string | null;
   date?: string;
   asOf?: string | null;
+  coverage?: string | null;
 };
 
 function reportedThrough(day?: string, stamp?: string | null) {
@@ -28,7 +29,7 @@ function sum(points: LoraHourlyPoint[]) {
   return String(exact) + (points.some((p) => p.count!.endsWith("+")) ? "+" : "");
 }
 
-export function HourlyDots({ title, points, total, date, asOf }: Props) {
+export function HourlyDots({ title, points, total, date, asOf, coverage }: Props) {
   const [view, zoom] = useState(overview);
   const [start, end] = view;
   const length = end - start + 1;
@@ -37,11 +38,17 @@ export function HourlyDots({ title, points, total, date, asOf }: Props) {
   const [anchor, select] = useState<number | null>(null);
   const plot = useRef<HTMLDivElement>(null);
   const cutoff = reportedThrough(date, asOf);
+  const completeThrough = reportedThrough(date, coverage);
   const counts = new Map(points.map((p) => [p.hour.slice(0, 2), p.count]));
   const all = Array.from({ length: 24 }, (_, i) => {
     const count = counts.get(hour(i));
     const future = cutoff !== null && i > cutoff;
-    return { hour: hour(i), future, count: !future && count && /^\d+\+?$/.test(count) ? count : null };
+    // The API marks partial coverage on the daily total, even for plain hourly integers.
+    const measured = !future && count && /^\d+\+?$/.test(count) ? count : null;
+    const delayed = completeThrough !== null && i > completeThrough;
+    const missing = delayed && measured?.replace(/\+$/, "") === "0";
+    const partial = measured && (delayed || total?.endsWith("+")) && !measured.endsWith("+");
+    return { hour: hour(i), future, count: missing ? null : partial ? measured + "+" : measured };
   });
   const included = all.slice(start, end + 1);
   const measured = included.filter((p) => p.count !== null);

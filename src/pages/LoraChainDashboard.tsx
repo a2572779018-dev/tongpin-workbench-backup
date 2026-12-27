@@ -74,7 +74,7 @@ function addressMetricValue(addresses: LoraDashboardData["addresses"] | undefine
 function priceStateLabel(data: LoraDashboardData | null): string {
   if (!data) return "等待价格";
   return {
-    ready: "流动性池报价",
+    ready: data.price.updatedAt ? `流动性池报价 · ${formatShanghaiDateTime(data.price.updatedAt).slice(-5)}` : "流动性池报价",
     stale: data.price.priceUsdt ? `上次报价 · ${formatShanghaiDateTime(data.price.updatedAt)}` : "暂无有效报价",
     building: "价格采集中",
     missing: "暂无池报价",
@@ -156,9 +156,12 @@ function TransferRows({ rows, loading }: { rows: LoraLargeTransferRow[]; loading
   );
 }
 
-function SwapRows({ rows, enabled, loading }: { rows: LoraSwapRow[]; enabled: boolean; loading: boolean }) {
-  if (!enabled || rows.length === 0) {
-    const message = !enabled ? "Swap 统计已禁用" : loading ? "采集中" : "暂无 Swap";
+function SwapRows({ rows, swaps }: { rows: LoraSwapRow[]; swaps?: LoraDashboardData["swaps"] }) {
+  if (!swaps?.enabled || rows.length === 0) {
+    const message = !swaps || swaps.status === "building" ? "采集中"
+      : swaps.status === "stale" ? "Swap 数据延迟"
+      : swaps.status !== "ready" ? `Swap 统计${statusLabel(swaps.status)}`
+      : !swaps.enabled ? "Swap 统计已禁用" : "暂无 Swap";
     return (
       <tbody>
         <tr>
@@ -217,7 +220,10 @@ export function LoraChainDashboardView({
     data?.price.status === "ready" || data?.price.status === "stale"
       ? data.price.priceUsdt
       : null;
-  const asOf = data?.dataUpdatedAt ?? data?.lastSuccessfulSyncAt ?? data?.generatedAt;
+  // A healthy quote can arrive while the explorer is behind. The report timestamp
+  // determines the current hour, not the last fully successful source cycle.
+  const asOf = data?.generatedAt || data?.dataUpdatedAt || data?.lastSuccessfulSyncAt;
+  const completeAt = data?.lastSuccessfulSyncAt ?? data?.dataUpdatedAt;
   const transfers = data?.largeTransfers.top5?.length
     ? data.largeTransfers.top5
     : (data?.largeTransfers.rows ?? []);
@@ -228,13 +234,13 @@ export function LoraChainDashboardView({
       ? data ? "本次更新暂不可用" : "暂不可用"
       : !data
         ? "等待数据"
-        : data.baselineStatus === "building"
-      ? data.dataUpdatedAt
-        ? `同步补齐 · 更新 ${formatShanghaiDateTime(data.dataUpdatedAt)}`
-        : "采集中"
-      : data.stale
-        ? "数据延迟"
-        : `已更新 ${formatShanghaiDateTime(data.dataUpdatedAt)}`;
+        : data.stale
+          ? completeAt ? `数据延迟 · ${formatShanghaiDateTime(completeAt)}` : "数据延迟"
+          : data.baselineStatus === "building"
+            ? data.dataUpdatedAt
+              ? `同步补齐 · 更新 ${formatShanghaiDateTime(data.dataUpdatedAt)}`
+              : "采集中"
+            : `已更新 ${formatShanghaiDateTime(data.dataUpdatedAt)}`;
   const displayClock = `${(data?.reportDate ?? "").slice(5) || "今日"} ${clock.slice(0, 5)}`;
   const successRate = displayLoraValue(
     data?.transactions.successRateLabel ?? data?.transactions.successRate,
@@ -311,7 +317,7 @@ export function LoraChainDashboardView({
           </header>
           <HourlyDots key={data?.reportDate} title="每小时交易趋势"
             points={data?.transactions.hourly ?? []} total={data?.transactions.todayTotal ?? null}
-            date={data?.reportDate} asOf={asOf} />
+            date={data?.reportDate} asOf={asOf} coverage={data?.stale ? completeAt : null} />
         </article>
         <article className="lora-dashboard-card">
           <header>
@@ -320,7 +326,7 @@ export function LoraChainDashboardView({
           </header>
           <HourlyDots key={data?.reportDate} title="每小时新增节点趋势"
             points={data?.nodes.hourly ?? []} total={data?.nodes.todayCount ?? null}
-            date={data?.reportDate} asOf={asOf} />
+            date={data?.reportDate} asOf={asOf} coverage={data?.stale ? completeAt : null} />
           <div className="lora-node-facts">
             <span>其他销毁 {displayLoraValue(data?.nodes.todayOtherBurnLrb, "—")}</span>
             <span>累计销毁 {displayLoraValue(data?.nodes.cumulativeBurnLrb, "—")}</span>
@@ -375,11 +381,7 @@ export function LoraChainDashboardView({
                   <th scope="col">时间</th><th scope="col">方向</th><th scope="col">LRB</th><th scope="col">USDT</th><th scope="col">价格</th><th scope="col">发起地址</th><th scope="col">当前余额</th><th scope="col">交易</th>
                 </tr>
               </thead>
-              <SwapRows
-                rows={swaps}
-                enabled={data?.swaps.enabled ?? false}
-                loading={data?.swaps.status === "building"}
-              />
+              <SwapRows rows={swaps} swaps={data?.swaps} />
             </table>
           </div>
         </article>
@@ -399,7 +401,7 @@ export function LoraChainDashboardView({
         <HealthChip label="RPC" state={data?.health.rpc ?? "unavailable"} />
         <HealthChip label="Explorer" state={data?.health.explorer ?? "unavailable"} />
         <HealthChip label="采集器" state={data?.health.collector ?? "unavailable"} />
-        <span>同步 {formatShanghaiDateTime(data?.health.lastSuccessfulSyncAt ?? data?.lastSuccessfulSyncAt ?? null)}</span>
+        <span>上次完整同步 {formatShanghaiDateTime(data?.health.lastSuccessfulSyncAt ?? completeAt ?? null)}</span>
         {error && <span className="lora-dashboard-error" role="status">{error}</span>}
       </footer>
     </div>

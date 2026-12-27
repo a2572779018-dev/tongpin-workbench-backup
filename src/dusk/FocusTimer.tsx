@@ -1,26 +1,5 @@
-import { useState, useEffect } from "react";
-import { Pause, Play, RotateCcw } from "lucide-react";
-
-const duration = 25 * 60;
-type Clock = { until: number; remaining: number };
-const idle = { until: 0, remaining: duration };
-function readClock(key: string): Clock {
-  try {
-    const saved = JSON.parse(localStorage.getItem(key) ?? "null");
-    if (
-      saved &&
-      Number.isFinite(saved.until) &&
-      saved.until >= 0 &&
-      Number.isInteger(saved.remaining) &&
-      saved.remaining >= 0 &&
-      saved.remaining <= duration
-    )
-      return saved;
-  } catch {
-    /* Local timer still works if storage is disabled. */
-  }
-  return idle;
-}
+import { getShiftClock } from "../lib/workday";
+import { useOfficeClock } from "./OfficeClock";
 
 const digits = [
   ["01110", "10001", "10001", "10001", "10001", "10001", "01110"],
@@ -37,9 +16,9 @@ const digits = [
 ];
 function DotClock({ time }: { time: string }) {
   return (
-    <svg aria-hidden="true" viewBox="0 0 81 21" width="81" height="21">
+    <svg aria-hidden="true" className="shift-digits" viewBox="0 0 119 21" width="114" height="18">
       {time.split("").map((c, i) => (
-        <g key={i} transform={"translate(" + [0, 19, 39, 47, 66][i] + " 0)"}>
+        <g key={i} transform={"translate(" + [0, 18, 36, 43, 61, 79, 86, 104][i] + " 0)"}>
           {digits[c === ":" ? 10 : Number(c)].map((row, y) =>
             row
               .split("")
@@ -78,75 +57,15 @@ function Glass({ fraction, running }: { fraction: number; running: boolean }) {
   );
 }
 
-export function FocusTimer({ account }: { account: string }) {
-  const key = "dusk.focus.v1." + account;
-  const [clock, setClock] = useState(() => readClock(key));
-  const [now, setNow] = useState(() => Date.now());
-  const remaining = clock.until
-    ? Math.min(duration, Math.max(0, Math.ceil((clock.until - now) / 1000)))
-    : clock.remaining;
-  const running = clock.until > 0 && remaining > 0;
-  const time =
-    String(Math.floor(remaining / 60)).padStart(2, "0") + ":" + String(remaining % 60).padStart(2, "0");
-  const action = running ? "暂停" : remaining === 0 ? "重新开始" : remaining === duration ? "开始" : "继续";
-  useEffect(() => {
-    if (!running) return;
-    const tick = () => setNow(Date.now());
-    const id = window.setInterval(tick, 500);
-    document.addEventListener("visibilitychange", tick);
-    return () => {
-      window.clearInterval(id);
-      document.removeEventListener("visibilitychange", tick);
-    };
-  }, [running]);
-  useEffect(() => {
-    function sync(event: StorageEvent) {
-      if (event.key === key) {
-        setClock(readClock(key));
-        setNow(Date.now());
-      }
-    }
-    window.addEventListener("storage", sync);
-    return () => window.removeEventListener("storage", sync);
-  }, [key]);
-  function save(value: Clock) {
-    setClock(value);
-    setNow(Date.now());
-    try {
-      localStorage.setItem(key, JSON.stringify(value));
-    } catch {
-      /* In-memory fallback. */
-    }
-  }
+export function FocusTimer() {
+  const { time, status, fraction, label } = useOfficeClock(getShiftClock);
+  const running = status !== "off-work";
   return (
-    <div className="focus-widget" data-running={running} data-finished={!remaining}>
-      <button
-        className="focus-start"
-        aria-label={action + "专注计时 " + time}
-        title={action + "专注计时 · " + time}
-        onClick={() =>
-          save(
-            running
-              ? { until: 0, remaining }
-              : { until: Date.now() + (remaining || duration) * 1000, remaining: remaining || duration },
-          )
-        }
-      >
-        <Glass running={running} fraction={remaining / duration} />
-        <DotClock time={time} />
-        {running ? <Pause size={13} /> : <Play size={13} />}
-      </button>
-      {(running || remaining !== duration) && (
-        <button
-          className="focus-reset"
-          title="重置专注计时"
-          aria-label="重置专注计时"
-          onClick={() => save(idle)}
-        >
-          <RotateCcw size={13} />
-        </button>
-      )}
-      <span role="status">{!remaining ? "专注结束" : ""}</span>
+    <div className="focus-widget" data-running={running} role="timer"
+      aria-label={running ? label + " " + time : label}
+      title="北京时间 · 10:00–12:30 / 13:30–19:00">
+      <Glass key={label} fraction={fraction} running={running} />
+      <span>{label}{running && <DotClock time={time} />}</span>
     </div>
   );
 }

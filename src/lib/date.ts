@@ -1,3 +1,5 @@
+import { beijingSeconds, WORK_RESUME } from "./workday";
+
 const WEEKDAYS = [
   "星期日",
   "星期一",
@@ -68,11 +70,12 @@ export function isSameDate(a: string | Date, b: string | Date): boolean {
   return first === second;
 }
 
-export function greetingByHour(): string {
-  const hour = new Date().getHours();
+export function greetingByHour(now = new Date()): string {
+  const second = beijingSeconds(now);
+  const hour = Math.floor(second / 3600);
   if (hour < 6) return "夜深了";
   if (hour < 11) return "早上好";
-  if (hour < 14) return "中午好";
+  if (second < WORK_RESUME) return "中午好";
   if (hour < 18) return "下午好";
   return "晚上好";
 }

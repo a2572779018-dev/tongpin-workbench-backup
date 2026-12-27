@@ -2149,3 +2149,19 @@ body > .task-backlog-overlay .task-backlog-panel input {
   width: 73%;
   background-color: #ffffff08;
 }
+
+.app-frame .carryover-reason {
+  color: #b1b4bf;
+  font-size: 12px;
+  white-space: nowrap;
+  cursor: help;
+}
+.app-frame .lane-task .carryover-reason {
+  grid-row: 2;
+  grid-column: 3;
+  align-self: center;
+}
+.app-frame .past-sync-bar__copy small { white-space: normal; line-height: 1.5; }
+@container (max-width: 175px) {
+  .app-frame .lane-task .carryover-reason { font-size: 11px; }
+}

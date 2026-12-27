@@ -1,7 +1,7 @@
 type Api = <T>(path: string, init?: RequestInit) => Promise<T>;
 export interface TaskSource { id: string; date: string }
 export interface DayCarryoverResponse {
-  tasks: (TaskSource & { status: string })[];
+  tasks: (TaskSource & { status: string; sourceTaskId?: string | null })[];
   syncedTaskIds: string[];
   unavailableTaskIds?: string[];
   continuationSources?: Record<string, TaskSource>;
@@ -17,6 +17,52 @@ export function daySelectionSources(result: DayCarryoverResponse) {
     else if (!unavailable.has(task.id)) sources.set(task.id, { id: task.id, date: task.date });
   }
   return sources;
+}
+
+export type CarryoverReason = "今日已有" | "历史副本" | "状态已变";
+
+// Eligibility comes from the server, never from comparing task titles. A replaced
+// card can still be actionable if it points at a newer unfinished copy.
+export function dayCarryoverView(cards: { id: string; status: string }[], result?: DayCarryoverResponse) {
+  const reasons = new Map<string, CarryoverReason>();
+  const sources = new Map<string, TaskSource>();
+  const unique = new Map<string, TaskSource>();
+  const counts = new Map<CarryoverReason, number>();
+  if (result) {
+    const selectable = daySelectionSources(result);
+    const synced = new Set(result.syncedTaskIds);
+    const stale = new Set(result.unavailableTaskIds);
+    // A duplicate in the same batch may be skipped because its sibling is
+    // selectable. In that case a skip alone does not mean it exists today.
+    const parents = new Map(result.tasks.map(t => [t.id, t.sourceTaskId]));
+    const root = (id: string) => {
+      const seen = new Set<string>();
+      while (!seen.has(id)) {
+        seen.add(id);
+        const parent = parents.get(id);
+        if (!parent) break;
+        id = parent;
+      }
+      return id;
+    };
+    const activeRoots = new Set([...selectable.keys()].map(root));
+    for (const card of cards) {
+      if (card.status === "done") continue;
+      const source = selectable.get(card.id);
+      if (source) {
+        sources.set(card.id, source);
+        unique.set(source.id, source);
+      } else {
+        const reason = synced.has(card.id) && !activeRoots.has(root(card.id))
+          ? "今日已有" : stale.has(card.id) || synced.has(card.id) ? "历史副本" : "状态已变";
+        reasons.set(card.id, reason);
+        counts.set(reason, (counts.get(reason) ?? 0) + 1);
+      }
+    }
+  }
+  const info = unique.size ? [`可结转 ${unique.size} 项`] : [];
+  for (const [label, count] of counts) info.push(`${label} ${count} 项`);
+  return { sources, reasons, available: [...unique.values()], summary: info.join(" · ") || "当日没有未完成任务" };
 }
 
 interface SyncResult {

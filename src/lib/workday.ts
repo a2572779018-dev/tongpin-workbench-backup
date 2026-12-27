@@ -1,49 +1,53 @@
-export interface WorkdayCountdown {
-  status: "before-work" | "working" | "off-work";
-  hours: number;
-  minutes: number;
-  seconds: number;
+const WORK_START = 10 * 3600;
+const BREAK_START = 12 * 3600 + 30 * 60;
+export const WORK_RESUME = 13 * 3600 + 30 * 60;
+const WORK_END = 19 * 3600;
+const BEIJING_OFFSET_MS = 8 * 60 * 60 * 1000;
+
+export function beijingSeconds(now: Date) {
+  const local = new Date(now.getTime() + BEIJING_OFFSET_MS);
+  return local.getUTCHours() * 3600 + local.getUTCMinutes() * 60 + local.getUTCSeconds();
 }
 
-const WORK_START_HOUR = 9;
-const WORK_START_MINUTE = 30;
-const WORK_END_HOUR = 19;
+function period(now: Date) {
+  const second = beijingSeconds(now);
+  if (second < WORK_START) return { second, start: 0, end: WORK_START, label: "距上班", status: "before-work" } as const;
+  if (second < BREAK_START) return { second, start: WORK_START, end: BREAK_START, label: "距午休", status: "working" } as const;
+  if (second < WORK_RESUME) return { second, start: BREAK_START, end: WORK_RESUME, label: "午休剩余", status: "lunch" } as const;
+  if (second < WORK_END) return { second, start: WORK_RESUME, end: WORK_END, label: "距下班", status: "working" } as const;
+  return { second, start: WORK_END, end: WORK_END, label: "已下班", status: "off-work" } as const;
+}
 
-export function getWorkdayCountdown(now: Date): WorkdayCountdown {
-  const start = new Date(now);
-  start.setHours(WORK_START_HOUR, WORK_START_MINUTE, 0, 0);
-
-  const end = new Date(now);
-  end.setHours(WORK_END_HOUR, 0, 0, 0);
-
-  if (now.getTime() >= end.getTime()) {
-    return {
-      status: "off-work",
-      hours: 0,
-      minutes: 0,
-      seconds: 0,
-    };
-  }
-
-  const remainingSeconds = Math.max(
-    0,
-    Math.floor((end.getTime() - now.getTime()) / 1000),
-  );
-
+function splitSeconds(remaining: number) {
   return {
-    status: now.getTime() < start.getTime() ? "before-work" : "working",
-    hours: Math.floor(remainingSeconds / 3600),
-    minutes: Math.floor((remainingSeconds % 3600) / 60),
-    seconds: remainingSeconds % 60,
+    hours: Math.floor(remaining / 3600),
+    minutes: Math.floor((remaining % 3600) / 60),
+    seconds: remaining % 60,
   };
 }
+
+export function getShiftClock(now: Date) {
+  const { second, start, end, label, status } = period(now);
+  const remaining = Math.max(end - second, 0);
+  const { hours, minutes, seconds } = splitSeconds(remaining);
+  return {
+    status, label, time: [hours, minutes, seconds].map(formatCountdownUnit).join(":"),
+    fraction: remaining ? remaining / (end - start) : 0,
+  };
+}
+
+export function getWorkdayCountdown(now: Date) {
+  const { status, second } = period(now);
+  return { status, ...splitSeconds(Math.max(0, WORK_END - second)) };
+}
+
+export type WorkdayCountdown = ReturnType<typeof getWorkdayCountdown>;
 
 export function formatCountdownUnit(value: number): string {
   return String(value).padStart(2, "0");
 }
 
 const PAYDAY = 15;
-const BEIJING_OFFSET_MS = 8 * 60 * 60 * 1000;
 
 export function formatPaydayCountdown(now: Date): string {
   const beijing = new Date(now.getTime() + BEIJING_OFFSET_MS);

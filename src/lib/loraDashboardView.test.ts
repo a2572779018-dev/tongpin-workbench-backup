@@ -270,3 +270,37 @@ describe("LORA dashboard fixed fixture", () => {
     expect(markup).not.toContain(">采集中<");
   });
 });
+
+it("keeps partial hourly data marked and prioritizes stale status over backfill", () => {
+  const markup = render({
+    ...fixture, stale: true, baselineStatus: "building",
+    transactions: { ...fixture.transactions, todayTotal: "100+", hourly: [
+      { hour: "08", count: "12" }, { hour: "09", count: "0" }, { hour: "10", count: "88+" },
+    ] },
+  });
+  expect(markup).toContain("数据延迟");
+  expect(markup).not.toContain("同步补齐 · 更新");
+  expect(markup).toContain("08:00 · 12+");
+  expect(markup).toContain("09:00 · 0+");
+  expect(markup).toContain("10:00 · 88+");
+  expect(markup).not.toContain("88++");
+  expect(markup).toContain("11:00 · 未到");
+});
+
+it("distinguishes later quotes and measured hours from incomplete source coverage", () => {
+  const markup = render({
+    ...fixture, stale: true, generatedAt: "2026-08-14T04:32:00Z",
+    price: { ...fixture.price, updatedAt: "2026-08-14T04:30:00Z" },
+    swaps: { ...fixture.swaps, status: "stale", rows: [] },
+    transactions: { ...fixture.transactions, hourly: [
+      { hour: "11", count: "0" }, { hour: "12", count: "13" }, { hour: "13", count: "0" },
+    ] },
+  });
+  expect(markup).toContain("流动性池报价 · 12:30");
+  expect(markup).toContain("数据延迟 · 08/14 10:29");
+  expect(markup).toContain("11:00 · 缺测");
+  expect(markup).toContain("12:00 · 13+");
+  expect(markup).toContain("13:00 · 未到");
+  expect(markup).toContain("Swap 数据延迟");
+  expect(markup).not.toContain("暂无 Swap");
+});

@@ -92,49 +92,26 @@
     inset 0 1px #ffffff07,
     0 3px 12px #0001;
   color: #eeeef1;
+  padding: 5px 13px;
+  gap: 10px;
 }
-.focus-widget button {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  height: 46px;
-  border: 0;
-  background: none;
-  color: inherit;
-  border-radius: 14px;
-  box-shadow: none;
+.focus-widget > span {
+  display: grid;
+  justify-items: center;
+  gap: 3px;
+  color: #c1c1ca;
+  font: 500 11px/1.2 Geist, "PingFang SC", sans-serif;
+  white-space: nowrap;
 }
-.focus-widget .focus-start {
-  gap: 11px;
-  padding: 0 12px;
-}
-.focus-start svg:last-child,
-.focus-reset svg {
-  color: #96979f;
-}
-.focus-widget button:hover svg:last-child {
-  color: #ffc096;
-}
-.focus-widget .focus-reset {
-  width: 26px;
-  padding: 0 9px 0 0;
+.shift-digits {
+  width: 105px;
+  color: #f2f1f3;
 }
 .focus-widget[data-running="true"] .focus-glass {
   animation: flip-glass 0.55s cubic-bezier(0.34, 1.3, 0.55, 1);
 }
 .focus-widget .focus-grain {
   animation: fall-grain 0.84s linear infinite;
-}
-.focus-widget[data-finished="true"] {
-  color: #ffbd98;
-}
-.focus-widget span {
-  position: absolute;
-  left: 50%;
-  top: 100%;
-  translate: -50% 3px;
-  font-size: 11px;
-  white-space: nowrap;
 }
 @keyframes flip-glass {
   from {
@@ -164,22 +141,16 @@
   .app-frame .compact-calendar :is(.dusk-step, .compact-calendar__trigger) {
     padding: 0 7px;
   }
-  .focus-widget .focus-start {
-    gap: 6px;
-    padding: 0 7px;
-  }
-  .focus-widget .focus-start svg:nth-child(2) {
-    width: 65px;
-  }
+  .app-frame .lane-dashboard__summary .focus-widget { padding-inline: 8px; gap: 6px; }
+  .shift-digits { width: 87px; }
 }
-@container (max-width:390px) {
+@container (max-width: 485px) {
   .app-frame .lane-dashboard__summary .focus-widget {
     position: static;
     translate: none;
   }
-  .focus-widget .focus-start svg:last-child {
-    display: none;
-  }
+  .focus-glass { width: 18px; }
+  .shift-digits { width: 78px; }
   .app-frame .lane-dashboard__summary h1 {
     font-size: 18px;
   }

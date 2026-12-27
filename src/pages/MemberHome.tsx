@@ -1,3 +1,4 @@
+import { Greeting, useOfficeClock } from "../dusk/OfficeClock";
 import { DatePicker } from "../dusk/DatePicker";
 import { FocusTimer } from "../dusk/FocusTimer";
 import { liftCard, useLaneMotion } from "../dusk/taskMotion";
@@ -37,14 +38,13 @@ import {
   formatDateLabel,
   formatFullDate,
   getWeek,
-  greetingByHour,
   isSameDate,
   startOfWeek,
   toDateKey,
 } from "../lib/date";
 import { TASK_PRIORITY_META } from "../lib/taskPriority";
 import { TaskBacklog } from "../components/TaskBacklog";
-import { daySelectionSources, syncPastTaskGroups, type DayCarryoverResponse, type TaskSource } from "../lib/taskCarryoverClient";
+import { dayCarryoverView, type CarryoverReason, daySelectionSources, syncPastTaskGroups, type DayCarryoverResponse, type TaskSource } from "../lib/taskCarryoverClient";
 import { shanghaiDateKey } from "../lib/quickTaskPanel";
 import { readTaskDay, taskReadIssue } from "../lib/readTaskDay";
 import { isNetworkUnavailable } from "../lib/api";
@@ -100,15 +100,12 @@ const STATUS_LABEL: Record<TaskStatus, string> = {
   done: "已完成",
 };
 
+const currentDate = (now: Date) => now;
+
 function MemberCountdowns() {
-  const [now, setNow] = useState(() => new Date());
+  const now = useOfficeClock(currentDate);
   const countdown = getWorkdayCountdown(now);
   const payday = formatPaydayCountdown(now);
-
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(new Date()), 1_000);
-    return () => window.clearInterval(timer);
-  }, []);
 
   return (
     <div className="dusk-hours">
@@ -157,7 +154,7 @@ export function MemberHome({ layout }: { layout: HomeLayout }) {
   const accountId = session!.user.id;
   const [highlightTaskId, setHighlightTaskId] = useState("");
   const [selectedSources, setSelectedSources] = useState<Map<string, TaskSource>>(() => new Map());
-  const [dayAvailability, setDayAvailability] = useState<{ date: string; sources: Map<string, TaskSource>; error?: string } | null>(null);
+  const [dayAvailability, setDayAvailability] = useState<{ date: string; result?: DayCarryoverResponse; error?: string } | null>(null);
   const [availabilityRevision, setAvailabilityRevision] = useState(0);
   const [carryoverError, setCarryoverError] = useState("");
   const submittingCarryover = useRef(false);
@@ -239,13 +236,14 @@ export function MemberHome({ layout }: { layout: HomeLayout }) {
   }, [loadSummary, loadTasks]);
 
   const availability = dayAvailability?.date === selectedDate ? dayAvailability : null;
-  const pastSyncLoading = isPastDate && (!availability || Boolean(availability.error));
+  const pastSyncLoading = isPastDate && (loading || !availability?.result || Boolean(readIssue));
   const visibleTasks = tasks.filter(task => task.date === selectedDate);
+  const { sources: selectable, reasons, available: currentDaySources, summary: carryoverSummary } =
+    dayCarryoverView(visibleTasks, availability?.result);
   const pastSyncSelection = visibleTasks.filter(task => {
-    const source = availability?.sources.get(task.id);
+    const source = selectable.get(task.id);
     return source && selectedSources.has(source.id);
   }).map(task => task.id);
-  const syncedSourceTaskIds = visibleTasks.filter(task => availability && !availability.error && !availability.sources.has(task.id)).map(task => task.id);
 
   useEffect(() => {
     setSelectedSources(new Map());
@@ -261,13 +259,12 @@ export function MemberHome({ layout }: { layout: HomeLayout }) {
       { headers: { "X-Tongpin-Account": session!.user.id } })
       .then(result => {
         if (cancelled) return;
-        const sources = daySelectionSources(result);
-        setDayAvailability({ date: selectedDate, sources });
-        const eligible = new Set([...sources.values()].map(source => source.id));
+        setDayAvailability({ date: selectedDate, result });
+        const eligible = new Set([...daySelectionSources(result).values()].map(source => source.id));
         setSelectedSources(current => new Map([...current].filter(([id, source]) => source.date !== selectedDate || eligible.has(id))));
       })
       .catch(caught => {
-        if (!cancelled) setDayAvailability({ date: selectedDate, sources: new Map(), error: taskReadIssue(caught, "结转状态读取失败").message });
+        if (!cancelled) setDayAvailability({ date: selectedDate, error: taskReadIssue(caught, "结转状态读取失败").message });
       });
     return () => { cancelled = true; };
   }, [api, isPastDate, selectedDate, businessToday, availabilityRevision, session?.user.id]);
@@ -494,7 +491,7 @@ export function MemberHome({ layout }: { layout: HomeLayout }) {
   }
 
   function togglePastSyncTask(taskId: string) {
-    const source = availability?.sources.get(taskId);
+    const source = selectable.get(taskId);
     if (!source) return;
     setSelectedSources(current => {
       const next = new Map(current);
@@ -507,7 +504,7 @@ export function MemberHome({ layout }: { layout: HomeLayout }) {
   async function syncPastTasks(taskIds?: string[]) {
     if (submittingCarryover.current) return;
     const sources = taskIds
-      ? taskIds.flatMap(id => availability?.sources.get(id) ?? [])
+      ? taskIds.flatMap(id => selectable.get(id) ?? [])
       : [...selectedSources.values()];
     if (!sources.length) return;
     submittingCarryover.current = true;
@@ -519,9 +516,8 @@ export function MemberHome({ layout }: { layout: HomeLayout }) {
       const settled = new Set([...handled, ...result.rejectedIds]);
       setSelectedSources(current => new Map([...current].filter(([id]) => !settled.has(id))));
       if (settled.size) {
-        setDayAvailability(current => current && ({
-          ...current, sources: new Map([...current.sources].filter(([, source]) => !settled.has(source.id))),
-        }));
+        // Disable stale selections until the task-sync listener reloads eligibility.
+        setDayAvailability(null);
         window.dispatchEvent(new Event("tongpin:task-sync"));
         if (handled.size) notify({
           title: result.createdCount ? `已结转至今日 ${result.createdCount} 项` : "所选任务已在今日清单",
@@ -536,7 +532,6 @@ export function MemberHome({ layout }: { layout: HomeLayout }) {
     }
   }
 
-  const currentDaySources = [...(availability?.sources.values() ?? [])];
   const allDaySelected = currentDaySources.length > 0 && currentDaySources.every(source => selectedSources.has(source.id));
   function openCreate() {
     setError("");
@@ -547,11 +542,12 @@ export function MemberHome({ layout }: { layout: HomeLayout }) {
   const backlog = <TaskBacklog key={session!.user.id} onViewDate={date => {select("home");setSelectedDate(date)}}
         selected={selectedSources} setSelected={setSelectedSources} businessToday={businessToday} submitting={pastSyncBusy} />;
   const pastSyncBar = <PastTaskSyncBar
-    availableCount={new Set(currentDaySources.map(source => source.id)).size}
+    availableCount={currentDaySources.length}
+    summary={carryoverSummary}
     selectedCount={selectedSources.size}
     loading={pastSyncLoading}
     busy={pastSyncBusy}
-    error={availability?.error || carryoverError}
+    error={availability?.error || readIssue?.message || carryoverError}
     allDaySelected={allDaySelected}
     onToggleDay={() => setSelectedSources(current => {
       const next = new Map(current);
@@ -561,7 +557,7 @@ export function MemberHome({ layout }: { layout: HomeLayout }) {
       }
       return next;
     })}
-    onRefresh={() => { setCarryoverError(""); setAvailabilityRevision(value => value + 1); }}
+    onRefresh={() => { if (readIssue) void loadTasks(); setCarryoverError(""); setAvailabilityRevision(value => value + 1); }}
     onSync={() => void syncPastTasks()}
   />;
 
@@ -619,7 +615,7 @@ export function MemberHome({ layout }: { layout: HomeLayout }) {
           userRole={session!.user.role}
           isPastDate={isPastDate}
           pastSyncSelection={pastSyncSelection}
-          syncedSourceTaskIds={syncedSourceTaskIds}
+          reasons={reasons}
           pastSyncLoading={pastSyncLoading}
           pastSyncBusy={pastSyncBusy}
           backlog={backlog}
@@ -639,7 +635,7 @@ export function MemberHome({ layout }: { layout: HomeLayout }) {
             <div className="member-intro__heading">
               <span className="eyebrow">
                 <Sparkles size={14} />
-                {greetingByHour()}，{session!.user.name}
+                <Greeting />，{session!.user.name}
               </span>
               <h2>
                 {selectedDate === businessToday
@@ -832,37 +828,8 @@ export function MemberHome({ layout }: { layout: HomeLayout }) {
                   onClick={() => setEditingTask(task)}
                 >
                   {isPastDate && task.status !== "done" ? (
-                    <button
-                      className={[
-                        "past-task-check",
-                        pastSyncSelection.includes(task.id)
-                          ? "is-selected"
-                          : "",
-                        syncedSourceTaskIds.includes(task.id)
-                          ? "is-synced"
-                          : "",
-                      ]
-                        .filter(Boolean)
-                        .join(" ")}
-                      type="button"
-                      disabled={pastSyncLoading || pastSyncBusy || syncedSourceTaskIds.includes(task.id)}
-                      aria-label={
-                        syncedSourceTaskIds.includes(task.id)
-                          ? `${task.title} 当前不可结转`
-                          : `${pastSyncSelection.includes(task.id) ? "取消选择" : "选择"} ${task.title}`
-                      }
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        togglePastSyncTask(task.id);
-                      }}
-                    >
-                      {syncedSourceTaskIds.includes(task.id) ||
-                      pastSyncSelection.includes(task.id) ? (
-                        <Check size={15} />
-                      ) : (
-                        <span />
-                      )}
-                    </button>
+                    <CarryoverCheck task={task} reason={reasons.get(task.id)} selected={pastSyncSelection.includes(task.id)}
+                      disabled={pastSyncLoading || pastSyncBusy} toggle={togglePastSyncTask} />
                   ) : (
                     <span className={`task-row__state state-${task.status}`}>
                       {task.status === "done" ? (
@@ -916,7 +883,7 @@ export function MemberHome({ layout }: { layout: HomeLayout }) {
                   </label>
                   {isPastDate &&
                     task.status !== "done" &&
-                    !syncedSourceTaskIds.includes(task.id) && (
+                    !reasons.has(task.id) && (
                       <button
                         className="task-action task-action--today"
                         type="button"
@@ -1183,7 +1150,29 @@ function QuickAddPriorityMenu({
   );
 }
 
+function CarryoverCheck({ task, reason, selected, disabled, toggle }: {
+  task: Task; reason?: CarryoverReason; selected: boolean; disabled: boolean; toggle: (id: string) => void;
+}) {
+  if (reason) {
+    const help = {
+      今日已有: "今天已安排同一任务，无需重复结转",
+      历史副本: "同一任务已有后续记录，或已完成、删除或改期",
+      状态已变: "任务状态已变化，请重新核对",
+    }[reason];
+    return <span className="carryover-reason" title={help}>{reason}</span>;
+  }
+  return (
+    <button type="button" className={"past-task-check" + (selected ? " is-selected" : "")}
+      aria-pressed={selected} disabled={disabled}
+      aria-label={`${selected ? "取消选择" : "选择"} ${task.title}`}
+      onClick={event => { event.stopPropagation(); toggle(task.id); }}>
+      {selected ? <Check size={15} /> : <span />}
+    </button>
+  );
+}
+
 function PastTaskSyncBar({
+  summary,
   availableCount,
   selectedCount,
   loading,
@@ -1194,6 +1183,7 @@ function PastTaskSyncBar({
   onRefresh,
   onSync,
 }: {
+  summary: string;
   availableCount: number;
   selectedCount: number;
   loading: boolean;
@@ -1215,9 +1205,7 @@ function PastTaskSyncBar({
         <small>
           {error ? <span role="alert">{error} <button type="button" onClick={onRefresh}>重新核对</button></span> : loading
             ? "正在核对任务状态…"
-            : availableCount === 0
-              ? "当日无可结转任务"
-              : `当日可选 ${availableCount} 项`}
+            : summary}
         </small>
       </span>
       <button
@@ -1247,7 +1235,7 @@ function LaneTaskBoard({
   userRole,
   isPastDate,
   pastSyncSelection,
-  syncedSourceTaskIds,
+  reasons,
   pastSyncLoading,
   pastSyncBusy,
   backlog,
@@ -1273,7 +1261,7 @@ function LaneTaskBoard({
   userRole: "member" | "boss" | "admin";
   isPastDate: boolean;
   pastSyncSelection: string[];
-  syncedSourceTaskIds: string[];
+  reasons: Map<string, CarryoverReason>;
   pastSyncLoading: boolean;
   pastSyncBusy: boolean;
   backlog: ReactNode;
@@ -1325,7 +1313,7 @@ function LaneTaskBoard({
           .join(" ")}
       >
         <h1>{selectedDate===businessToday?"今日任务":formatFullDate(selectedDate)}</h1>
-        {selectedDate === businessToday && <FocusTimer key={accountId} account={accountId} />}
+        {selectedDate === businessToday && <FocusTimer />}
         <DatePicker key={"dates-" + accountId} value={selectedDate} today={businessToday}
           change={onSelectedDateChange} summary={summary} create={onCreate} />
       </header>
@@ -1422,37 +1410,8 @@ function LaneTaskBoard({
                       onDragEnd={endDrag}
                     >
                       {isPastDate && task.status !== "done" ? (
-                        <button
-                          className={[
-                            "past-task-check",
-                            pastSyncSelection.includes(task.id)
-                              ? "is-selected"
-                              : "",
-                            syncedSourceTaskIds.includes(task.id)
-                              ? "is-synced"
-                              : "",
-                          ]
-                            .filter(Boolean)
-                            .join(" ")}
-                          type="button"
-                          disabled={pastSyncLoading || pastSyncBusy || syncedSourceTaskIds.includes(task.id)}
-                          aria-label={
-                            syncedSourceTaskIds.includes(task.id)
-                              ? `${task.title} 当前不可结转`
-                              : `${pastSyncSelection.includes(task.id) ? "取消选择" : "选择"} ${task.title}`
-                          }
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            onTogglePastSync(task.id);
-                          }}
-                        >
-                          {syncedSourceTaskIds.includes(task.id) ||
-                          pastSyncSelection.includes(task.id) ? (
-                            <Check size={15} />
-                          ) : (
-                            <span />
-                          )}
-                        </button>
+                        <CarryoverCheck task={task} reason={reasons.get(task.id)} selected={pastSyncSelection.includes(task.id)}
+                          disabled={pastSyncLoading || pastSyncBusy} toggle={onTogglePastSync} />
                       ) : (
                         <button
                           className="lane-task__state"
@@ -1512,7 +1471,7 @@ function LaneTaskBoard({
                         )}
                         {isPastDate &&
                           task.status !== "done" &&
-                          !syncedSourceTaskIds.includes(task.id) && (
+                          !reasons.has(task.id) && (
                             <button
                               className="lane-task__today"
                               type="button"
