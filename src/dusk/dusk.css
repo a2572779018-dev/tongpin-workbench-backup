@@ -522,6 +522,7 @@ html:not([data-surface]) body .auth-page {
   gap: 20px;
 }
 .app-frame .status-lanes {
+  --task-height: 144px;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 14px;
 }
@@ -562,6 +563,7 @@ html:not([data-surface]) body .auth-page {
   color: #84cfb0;
 }
 .app-frame .status-lane__tasks {
+  container-type: inline-size;
   gap: 10px;
   grid-template-columns: minmax(0, 1fr);
 }
@@ -572,10 +574,9 @@ html:not([data-surface]) body .auth-page {
   box-shadow: none;
   border: var(--line);
   border-radius: 15px;
-  min-height: 88px;
 }
 .app-frame .lane-task:hover {
-  transform: translateY(-2px);
+  transform: none;
   border-color: #ffffff26;
   background-color: #212126;
   box-shadow: 0 6px 16px #0002;
@@ -1497,11 +1498,9 @@ html[data-app-view] body .app-frame:has(.dusk-nav[data-menu="false"]) > .app-con
   color: #bdbdc4;
 }
 .app-frame .lane-task {
-  min-height: 118px;
   grid-template-columns: minmax(0, 1fr) auto auto;
-  grid-template-rows: 1fr auto;
-  padding: 15px;
-  gap: 10px 6px;
+  grid-template-rows: minmax(0, 1fr) 26px;
+  gap: 6px;
 }
 .app-frame .lane-task__copy {
   grid-row: 1;
@@ -1512,6 +1511,7 @@ html[data-app-view] body .app-frame:has(.dusk-nav[data-menu="false"]) > .app-con
 }
 .app-frame .lane-task__copy b {
   font-size: 16px;
+  line-height: 22px;
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
@@ -1524,7 +1524,8 @@ html[data-app-view] body .app-frame:has(.dusk-nav[data-menu="false"]) > .app-con
   -webkit-box-orient: vertical;
   white-space: pre-line;
   overflow-wrap: anywhere;
-  line-height: 1.48;
+  line-height: 18px;
+  margin: 0;
   font-size: 13px;
   color: #b3b3bc;
 }
@@ -1561,9 +1562,6 @@ html[data-app-view] body .app-frame:has(.dusk-nav[data-menu="false"]) > .app-con
   aspect-ratio: auto;
 }
 @media (max-width: 1020px) {
-  .app-frame .lane-task__actions {
-    flex-direction: column;
-  }
   .dusk-board-tools button {
     padding-inline: 10px;
   }
@@ -1863,24 +1861,28 @@ html[data-app-view] body .app-frame:has(.dusk-nav[data-menu="false"]) > .app-con
   width: auto;
   font-size: 15px;
 }
-.lane-task--priority-p0 {
+.lane-task--priority-p0,
+.inspector-task--p0 {
   --priority: #ff837e;
 }
-.lane-task--priority-p1 {
+.lane-task--priority-p1,
+.inspector-task--p1 {
   --priority: #ffad68;
 }
-.lane-task--priority-p2 {
+.lane-task--priority-p2,
+.inspector-task--p2 {
   --priority: #eed272;
 }
-.lane-task--priority-p3 {
+.lane-task--priority-p3,
+.inspector-task--p3 {
   --priority: #85baff;
 }
-.lane-task--priority-p4 {
+.lane-task--priority-p4,
+.inspector-task--p4 {
   --priority: #bba4eb;
 }
 .app-frame .lane-task {
   position: relative;
-  min-height: 115px;
   border: var(--hair);
   background-color: var(--layer);
   background-image: linear-gradient(
@@ -1888,7 +1890,7 @@ html[data-app-view] body .app-frame:has(.dusk-nav[data-menu="false"]) > .app-con
     color-mix(in srgb, var(--priority) 6%, transparent),
     transparent 75%
   );
-  padding: 14px 13px 13px 16px;
+  padding: 14px 13px 12px 16px;
 }
 .app-frame .lane-task::before {
   content: "";
@@ -1911,12 +1913,17 @@ html[data-app-view] body .app-frame:has(.dusk-nav[data-menu="false"]) > .app-con
 .app-frame .lane-task--done::before {
   opacity: 0.65;
 }
-@media (max-width: 1020px) {
+@container (max-width: 205px) {
   .app-frame .lane-task {
+    column-gap: 3px;
     padding: 12px 9px 12px 13px;
   }
+  .app-frame .lane-task__meta {
+    gap: 3px;
+    flex-wrap: nowrap;
+  }
   .app-frame .lane-task__meta :is(.priority-badge, .assignment-badge) {
-    padding-inline: 5px;
+    padding-inline: 4px;
   }
 }
 .app-frame .lane-task--done .lane-task__state {
@@ -2100,4 +2107,45 @@ body > .task-backlog-overlay .task-backlog-panel input {
 }
 .app-frame .past-task-check > span {
   background: none;
+}
+
+/* Occupy the final row before the date request returns. */
+.app-frame .status-lane__tasks :is(.lane-task, .lane-task-skeleton) {
+  height: var(--task-height);
+  min-height: 0;
+  box-sizing: border-box;
+}
+.app-frame .status-lane__tasks .lane-task-skeleton,
+.app-frame :is(.task-skeleton, .member-card--skeleton, .inspector-skeleton),
+.app-frame :is(.receipt-board__loading, .task-history-loading) > span {
+  border: var(--hair);
+  border-radius: 15px;
+  box-shadow: none;
+  background: #18181b;
+  animation: dusk-placeholder 160ms ease-out 100ms backwards;
+  pointer-events: none;
+}
+@keyframes dusk-placeholder {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+.app-frame .lane-task-skeleton::before,
+.app-frame .lane-task-skeleton::after {
+  content: "";
+  display: block;
+  margin: 18px 16px 0;
+  height: 12px;
+  border-radius: 6px;
+  width: 51%;
+  background-color: #ffffff0e;
+}
+.app-frame .lane-task-skeleton::after {
+  height: 9px;
+  margin-top: 14px;
+  width: 73%;
+  background-color: #ffffff08;
 }

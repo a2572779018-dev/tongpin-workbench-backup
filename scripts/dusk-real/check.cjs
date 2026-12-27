@@ -41,6 +41,7 @@ function fixture(role, dashboard) {
     role: "member",
     email: "member@test.invalid",
   };
+  const second = { ...member, name: "周岚", id: "33333333-3333-4333-8333-333333333333", jobTitle: "设计师" };
   const login = { user, accessToken: "offline-only", refreshToken: "offline-only" };
   const tasks = ["doing", "todo", "done"].map((status, i) => ({
     id: "task-" + i,
@@ -180,7 +181,7 @@ function fixture(role, dashboard) {
     for (let i = 0; i < 30; i++) {
       tasks.push({
         ...tasks[0],
-        title: "回归任务 " + (i + 1),
+        title: i === 0 ? "测试超长任务标题".repeat(12) : "回归任务 " + (i + 1),
         id: "stress-" + i,
         details: "longtext".repeat(60),
       });
@@ -221,9 +222,40 @@ function fixture(role, dashboard) {
     "/tasks/assignments/pending": { assignments: [] },
     "/tasks/backlog": { tasks: pending, targetDate: date, total: pending.length, nextCursor: null },
     "/tasks/sync-to-today": { tasks: history, syncedTaskIds: [] },
-    "/boss/team": { members: [{ user: member, ...summary, completionRate: 33 }] },
-    "/boss/notification-dispatches": { dispatches: [] },
+    "/boss/team": {
+      members: [
+        { user: member, ...summary, completionRate: 33 },
+        { user: second, total: 1, done: 1, doing: 0, completionRate: 100 },
+        { user, total: 0, done: 0, doing: 0, completionRate: 0 },
+      ],
+    },
+    "/boss/notification-dispatches": {
+      dispatches: [
+        {
+          id: "test-dispatch",
+          title: "周会调整",
+          body: "本周例会改至下午三点。",
+          createdAt: iso,
+          counts: { acknowledged: 1, total: 2, pending: 1, delivered: 2 },
+          dingCount: 0,
+          recipients: [
+            { user: member, notificationId: "d-1", deliveredAt: iso, acknowledgedAt: iso },
+            { user: second, notificationId: "d-2", deliveredAt: iso },
+          ],
+        },
+      ],
+    },
     ["/boss/members/" + member.id + "/tasks"]: { tasks },
+    ["/boss/members/" + second.id + "/tasks"]: {
+      tasks: [{ ...tasks[2], title: "确认发布会主视觉", details: "" }],
+    },
+    ["/boss/members/" + user.id + "/tasks"]: { tasks: [] },
+    ["/boss/members/" + member.id + "/tasks/task-0/history"]: {
+      task: tasks[0],
+      user: member,
+      history: [],
+      auditCoverage: "tracked",
+    },
     "/boss/relationship-graphs": { members: [{ user: member, snapshot: null }] },
     "/boss/lora-chain/daily-popup/claim": { shouldOpen: false },
     "/boss/work-reports/claim": { shouldOpen: false },
@@ -256,6 +288,13 @@ function fixture(role, dashboard) {
     const u = new URL(input.url || String(input), location.href),
       k = u.pathname.replace(/^\/api/, "");
     window.offlineCalls.push(k);
+    if (window.pauseRoute === k) {
+      window.pauseRoute = null;
+      await new Promise((resolve) => {
+        window.resumeRoute = resolve;
+      });
+      if (k === "/boss/team") return Response.json({ members: [] });
+    }
     if (k === "/auth/login") sessionStorage.signedIn = "yes";
     if (k === "/tasks" && u.searchParams.get("date") === yesterday) return Response.json({ tasks: history });
     if (k === "/ai/workspace" && init?.method === "PUT") {
@@ -334,6 +373,58 @@ async function run(role, views) {
       img.resize({ width: w.getContentSize()[0] }).toPNG(),
     );
   };
+  async function checkRows(selector = ".lane-task") {
+    const rows = await js(`[...document.querySelectorAll(".status-lane__tasks")].map(lane=>
+      [...lane.querySelectorAll("${selector}")].map(card=>{
+        const {width,height,top}=card.getBoundingClientRect();
+        const footer=card.querySelector(".priority-badge");
+        const copy=card.querySelector(".lane-task__copy");
+        return {width,height,top,footer:footer?.getBoundingClientRect().bottom, fits:
+          card.scrollWidth<=card.clientWidth+1 && card.scrollHeight<=card.clientHeight+1 &&
+          (!copy||copy.getBoundingClientRect().bottom <= footer.getBoundingClientRect().top) &&
+          [...card.querySelectorAll(".lane-task__meta span")].every(el=>el.scrollWidth<=el.clientWidth+1)};
+      }))`);
+    assert.equal(rows.length, 3);
+    assert(rows.every((row) => row.length > 0));
+    const all = rows.flat();
+    console.log(
+      role,
+      selector,
+      w.getContentSize(),
+      [...new Set(all.map((x) => x.height))],
+      all.find((x) => !x.fits) || "fit",
+    );
+    assert(
+      all.every(
+        (x) => Math.abs(x.width - all[0].width) < 1 && Math.abs(x.height - all[0].height) < 0.01 && x.fits,
+      ),
+    );
+    rows.forEach((row) =>
+      row.forEach((x, i) => {
+        const other = rows.find((r) => r[i])[i];
+        assert(Math.abs(other.top - x.top) < 1 && (!x.footer || Math.abs(other.footer - x.footer) < 1));
+      }),
+    );
+    return all[0].height;
+  }
+  async function holdRequest(route, button, skeleton, capture = "loading") {
+    await js("window.pauseRoute=" + JSON.stringify(route));
+    await click(button);
+    await find(skeleton);
+    await shot(capture);
+    const bg = await js(
+      `(()=>{ const s=getComputedStyle(${q(skeleton)}); return [s.backgroundColor,s.backgroundImage] })()`,
+    );
+    console.log("loading", role, bg);
+    assert.equal(bg[1], "none");
+    assert(
+      bg[0]
+        .match(/\d+/g)
+        .slice(0, 3)
+        .every((c) => Number(c) < 55),
+    );
+    return () => js("window.pauseRoute=null; window.resumeRoute(); window.resumeRoute=null");
+  }
   async function escape() {
     await js(
       'document.activeElement.dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true,cancelable:true}))',
@@ -471,6 +562,24 @@ async function run(role, views) {
       await shot("calendar");
       await click('[data-view="home"]');
       await shot("board");
+      await checkRows();
+      await click(".dusk-toggles button:first-child");
+      await click(".dusk-toggles button:last-child");
+      await wait(550);
+      await checkRows();
+      await shot("wide-board");
+      const resumeWide = await holdRequest("/tasks", ".dusk-step", ".lane-task-skeleton", "wide-loading");
+      await checkRows(".lane-task-skeleton");
+      await resumeWide();
+      await find(".past-sync-bar");
+      await find(".lane-task");
+      await click(".dusk-step:last-of-type");
+      await until(
+        "!document.querySelector('.past-sync-bar') && document.querySelectorAll('.lane-task').length===12",
+      );
+      await click(".dusk-toggles button:first-child");
+      await click(".dusk-toggles button:last-child");
+      await wait(550);
       await hover(".lane-task__copy");
       await find(".dusk-button-glow");
       await hover(".compact-calendar__trigger");
@@ -510,10 +619,15 @@ async function run(role, views) {
       assert(!(await js("document.querySelector('dialog[open]')!==null")));
       await shot("detail");
       await click('.task-editor button[aria-label="关闭"]');
-      await click(".dusk-step");
+      const resume = await holdRequest("/tasks", ".dusk-step", ".lane-task-skeleton");
+      const rowHeight = await checkRows(".lane-task-skeleton");
+      await resume();
+      await find(".lane-task");
       await find(".past-sync-bar");
       await click(".past-sync-day-toggle");
       await shot("past");
+      assert.equal(await checkRows(), rowHeight);
+      assert(await js("document.querySelector('.status-lanes').ariaBusy==='false'"));
       assert.equal(
         await js("document.querySelectorAll('.lane-task .past-task-check.is-selected').length"),
         2,
@@ -597,6 +711,7 @@ async function run(role, views) {
       await shot("compact");
       await click('[data-view="home"]');
       await shot("small-board");
+      await checkRows();
       await checkBacklog("compact");
       assert((await js("document.querySelectorAll('.lane-task').length")) >= 42);
       assert(
@@ -613,6 +728,11 @@ async function run(role, views) {
       await find(".compact-calendar__popover");
       await shot("small-date");
       await click(".compact-calendar__trigger");
+      await click(".dusk-step");
+      await find(".lane-task .past-task-check");
+      await wait(220);
+      await checkRows();
+      await shot("small-past");
       w.setContentSize(1160, 900);
     }
     const selectors = {
@@ -631,6 +751,81 @@ async function run(role, views) {
         await click("dialog .dusk-positive");
       await find(selectors[name]);
       await shot(name);
+      if (name === "home") await checkRows();
+      if (name === "boss") {
+        assert.equal(await js("document.querySelectorAll('.member-ledger').length"), 3);
+        assert.equal(await js("document.querySelectorAll('.member-card[aria-expanded=false]').length"), 3);
+        const resumeMember = await holdRequest(
+          "/boss/members/22222222-2222-4222-8222-222222222222/tasks",
+          ".member-card",
+          ".inspector-skeleton",
+          "member-loading",
+        );
+        await click(".member-ledger:nth-child(2) .member-card");
+        await find(".inspector-task-card");
+        await resumeMember();
+        await wait(200);
+        assert(
+          await js("document.querySelector('.inspector-task-card').innerText.includes('确认发布会主视觉')"),
+        );
+        await click(".member-card");
+        await find(".inspector-task-card");
+        await shot("team");
+        assert(await js("document.querySelector('.inspector-task-card').innerText.includes('与各组确认')"));
+        assert(await js("document.querySelector('.inspector-task-list').innerText.includes('等待送达')"));
+        assert(await js("document.querySelector('.member-card').offsetHeight<=92"));
+        await click(".inspector-task-card");
+        await find(".task-history-description");
+        await shot("history");
+        assert(
+          await js(
+            "document.querySelector('.task-history-owner__avatar').offsetWidth===38 && document.querySelector('.task-history-owner__avatar').offsetHeight===38",
+          ),
+        );
+        assert(
+          await js("Math.abs(document.querySelector('.task-history-layer').getBoundingClientRect().top)<1"),
+        );
+        await click(".task-history-drawer button[aria-label=关闭]");
+        await click(".assign-task-trigger");
+        await find(".assignment-composer input");
+        await js("window.dispatchEvent(new Event('tongpin:task-sync'))");
+        await wait(220);
+        assert(await js("document.activeElement===document.querySelector('.assignment-composer input')"));
+        w.setContentSize(880, 610);
+        await js("document.querySelector('.assignment-composer').scrollIntoView({block:'center'})");
+        await shot("form");
+        assert(
+          await js(
+            `[...document.querySelectorAll('.member-ledger,.member-card,.team-audit,.team-stats,.boss-page,.assignment-composer,.push-composer,.receipt-board')].every(el=>el.scrollWidth<=el.clientWidth+1)`,
+          ),
+        );
+        w.setContentSize(1160, 900);
+        await js("document.querySelector('.receipt-board').scrollIntoView({block:'end'})");
+        await shot("receipts");
+        await click(".receipt-board__header button");
+        await find(".receipt-person.is-delivered");
+        await find(".receipt-person.is-acknowledged");
+        await js("document.querySelector('.app-content').scrollTop=0");
+        await click(".assign-task-trigger");
+        await click(".team-registry .filter-row button:nth-child(3)");
+        assert.equal(await js("document.querySelectorAll('.member-ledger').length"), 1);
+        await click(".member-card");
+        await until("document.querySelector('.inspector-task-list')?.innerText.includes('确认发布会主视觉')");
+        await click(".team-registry .filter-row button:first-child");
+        await click(".member-card");
+        const resume = await holdRequest(
+          "/boss/team",
+          ".team-audit [aria-label=前一天]",
+          ".member-card--skeleton",
+        );
+        assert.equal(await js("document.querySelector('.team-audit__score strong').innerText"), "–");
+        await click(".team-audit [aria-label=后一天]");
+        await find(".inspector-task-card");
+        await resume();
+        await wait(220);
+        assert.equal(await js("document.querySelectorAll('.member-ledger').length"), 3);
+        assert(await js("!window.offlineCalls.includes('/boss/notifications')"));
+      }
       if (name === "relations") {
         await until(
           "!!document.querySelector('.relationship-map-host')?.shadowRoot?.querySelector('.privacy-button')",
@@ -675,6 +870,11 @@ app.on("window-all-closed", () => {});
 app
   .whenReady()
   .then(async () => {
+    if (process.argv.includes("--boss-only")) {
+      await run("boss", ["home", "boss", "member-graphs", "lora-chain", "ai"]);
+      app.exit(0);
+      return;
+    }
     await run("member", ["home", "relations", "ai"]);
     await run("boss", ["home", "boss", "member-graphs", "lora-chain", "ai"]);
     await run("admin", ["admin", "admin-ai"]);

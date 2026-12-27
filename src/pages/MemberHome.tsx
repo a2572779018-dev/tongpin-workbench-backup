@@ -606,7 +606,7 @@ export function MemberHome({ layout }: { layout: HomeLayout }) {
           tasks={visibleTasks}
           selectedDate={selectedDate}
           businessToday={businessToday}
-          loading={loading}
+          loading={loading || (Boolean(loadedDate.current) && loadedDate.current !== selectedDate)}
           listUnavailable={Boolean(readIssue && !loadedDate.current)}
           error={error}
           highlightTaskId={highlightTaskId}
@@ -1428,7 +1428,7 @@ function LaneTaskBoard({
 
       {error && <div className="inline-error lane-dashboard__error">{error}</div>}
 
-      <div className="status-lanes" data-testid="status-lanes">
+      <div className="status-lanes" data-testid="status-lanes" aria-busy={loading}>
         {LANE_COLUMNS.map((column) => {
           const items = tasks.filter((task) => task.status === column.status);
           const isDropTarget =
@@ -1472,13 +1472,13 @@ function LaneTaskBoard({
                   <TaskStatusIcon status={column.status} />
                   <b>{column.label}</b>
                 </span>
-                <strong>{items.length}</strong>
+                <strong>{loading || listUnavailable ? "–" : items.length}</strong>
               </header>
               <div className="status-lane__tasks">
                 {loading ? (
                   <>
-                    <div className="lane-task-skeleton" />
-                    <div className="lane-task-skeleton" />
+                    <div className="lane-task-skeleton" aria-hidden="true" />
+                    <div className="lane-task-skeleton" aria-hidden="true" />
                   </>
                 ) : listUnavailable ? null : items.length === 0 ? (
                   <p className="lane-empty">

@@ -1,3 +1,4 @@
+import { createPortal } from "react-dom";
 import {
   useCallback,
   useEffect,
@@ -69,8 +70,16 @@ export function BossDashboard() {
   const [selectedId, setSelectedId] = useState("");
   const [selectedTasks, setSelectedTasks] = useState<Task[]>([]);
   const [filter, setFilter] = useState<ProgressFilter>("all");
-  const [loading, setLoading] = useState(true);
-  const [detailsLoading, setDetailsLoading] = useState(false);
+  const [revision, setRevision] = useState(0);
+  const [teamDate, setTeamDate] = useState("");
+  const [teamErrorDate, setTeamErrorDate] = useState("");
+  const [detailsKey, setDetailsKey] = useState("");
+  const [detailsError, setDetailsError] = useState("");
+  const unavailable = teamDate !== date;
+  const loading = unavailable && teamErrorDate !== date;
+  const selectionKey = date + "/" + selectedId;
+  const detailsLoading = detailsKey !== selectionKey;
+  const refresh = useCallback(() => setRevision((n) => n + 1), []);
   const [target, setTarget] = useState("all");
   const [messageTitle, setMessageTitle] = useState("");
   const [messageBody, setMessageBody] = useState("");
@@ -86,34 +95,40 @@ export function BossDashboard() {
     useState<Task["priority"]>("p2");
   const [assigning, setAssigning] = useState(false);
   const [historyTaskId, setHistoryTaskId] = useState("");
-  const [taskHistory, setTaskHistory] = useState<TaskHistoryDetail | null>(null);
+  const [taskHistory, setTaskHistory] = useState<TaskHistoryDetail | null>(
+    null,
+  );
   const [taskHistoryLoading, setTaskHistoryLoading] = useState(false);
   const [taskHistoryError, setTaskHistoryError] = useState("");
   const dispatchLoadGeneration = useRef(0);
+  const historyGeneration = useRef(0);
 
-  const loadTeam = useCallback(async () => {
-    setLoading(true);
-    setError("");
-    try {
-      const result = await api<{ members: TeamMember[] }>(
-        `/api/boss/team?date=${date}`,
-      );
-      setMembers(result.members);
-      setSelectedId((current) =>
-        result.members.some((item) => item.user.id === current)
-          ? current
-          : result.members[0]?.user.id ?? "",
-      );
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "全员进度加载失败");
-    } finally {
-      setLoading(false);
-    }
-  }, [api, date]);
-
+  // Keep the current day's editors mounted on sync. Discard late replies from other days.
   useEffect(() => {
+    let active = true;
+    setTeamErrorDate("");
+    async function loadTeam() {
+      try {
+        const result = await api<{ members: TeamMember[] }>(
+          `/api/boss/team?date=${date}`,
+        );
+        if (!active) return;
+        setTeamDate(date);
+        setMembers(result.members);
+        setSelectedId((current) =>
+          result.members.some((item) => item.user.id === current)
+            ? current
+            : "",
+        );
+      } catch {
+        if (active) setTeamErrorDate(date);
+      }
+    }
     void loadTeam();
-  }, [loadTeam]);
+    return () => {
+      active = false;
+    };
+  }, [api, date, revision]);
 
   const loadDispatches = useCallback(async () => {
     const generation = dispatchLoadGeneration.current + 1;
@@ -148,47 +163,44 @@ export function BossDashboard() {
     window.addEventListener("tongpin:notification-receipt", handleReceipt);
     window.addEventListener("tongpin:realtime-ready", handleReceipt);
     return () => {
-      window.removeEventListener(
-        "tongpin:notification-receipt",
-        handleReceipt,
-      );
+      window.removeEventListener("tongpin:notification-receipt", handleReceipt);
       window.removeEventListener("tongpin:realtime-ready", handleReceipt);
       if (timer !== null) window.clearTimeout(timer);
     };
   }, [loadDispatches]);
 
-  const loadSelectedTasks = useCallback(async () => {
-    if (!selectedId) {
-      setSelectedTasks([]);
-      return;
-    }
-    setDetailsLoading(true);
-    await api<{ tasks: Task[] }>(
+  useEffect(() => {
+    if (!selectedId || unavailable) return;
+    let active = true;
+    setDetailsError("");
+    void api<{ tasks: Task[] }>(
       `/api/boss/members/${selectedId}/tasks?date=${date}`,
     )
-      .then((result) => setSelectedTasks(result.tasks))
-      .catch(() => setSelectedTasks([]))
-      .finally(() => setDetailsLoading(false));
-  }, [api, date, selectedId]);
+      .then((result) => {
+        if (!active) return;
+        setSelectedTasks(result.tasks);
+        setDetailsKey(selectionKey);
+      })
+      .catch(() => {
+        if (!active) return;
+        setDetailsError(selectionKey);
+      });
+    return () => {
+      active = false;
+    };
+  }, [api, date, selectedId, selectionKey, unavailable, revision]);
 
   useEffect(() => {
-    void loadSelectedTasks();
-  }, [loadSelectedTasks]);
-
-  useEffect(() => {
+    historyGeneration.current += 1;
     setHistoryTaskId("");
     setTaskHistory(null);
     setTaskHistoryError("");
   }, [date, selectedId]);
 
   useEffect(() => {
-    const sync = () => {
-      void loadTeam();
-      void loadSelectedTasks();
-    };
-    window.addEventListener("tongpin:task-sync", sync);
-    return () => window.removeEventListener("tongpin:task-sync", sync);
-  }, [loadSelectedTasks, loadTeam]);
+    window.addEventListener("tongpin:task-sync", refresh);
+    return () => window.removeEventListener("tongpin:task-sync", refresh);
+  }, [refresh]);
 
   const visibleMembers = members.filter((member) => {
     if (filter === "unfinished") {
@@ -235,25 +247,20 @@ export function BossDashboard() {
       const result = await api<{
         targeted: number;
         dispatch: NotificationDispatch;
-      }>(
-        "/api/boss/notifications",
-        {
-          method: "POST",
-          body: JSON.stringify({
-            all: target === "all",
-            recipientIds: target === "all" ? [] : [target],
-            title: messageTitle,
-            body: messageBody,
-          }),
-        },
-      );
+      }>("/api/boss/notifications", {
+        method: "POST",
+        body: JSON.stringify({
+          all: target === "all",
+          recipientIds: target === "all" ? [] : [target],
+          title: messageTitle,
+          body: messageBody,
+        }),
+      });
       dispatchLoadGeneration.current += 1;
       setDispatchesLoading(false);
       setDispatches((current) => [
         result.dispatch,
-        ...current.filter(
-          (dispatch) => dispatch.id !== result.dispatch.id,
-        ),
+        ...current.filter((dispatch) => dispatch.id !== result.dispatch.id),
       ]);
       notify({
         title: "强提醒已发送",
@@ -278,10 +285,9 @@ export function BossDashboard() {
       const result = await api<{
         targeted: number;
         dispatch: NotificationDispatch;
-      }>(
-        `/api/boss/notification-dispatches/${dispatch.id}/ding`,
-        { method: "POST" },
-      );
+      }>(`/api/boss/notification-dispatches/${dispatch.id}/ding`, {
+        method: "POST",
+      });
       dispatchLoadGeneration.current += 1;
       setDispatchesLoading(false);
       setDispatches((current) =>
@@ -328,8 +334,7 @@ export function BossDashboard() {
       setAssignmentDetails("");
       setAssignmentPriority("p2");
       setAssignmentMemberId("");
-      await loadTeam();
-      await loadSelectedTasks();
+      refresh();
       notify({
         title: "任务已派发",
         body: `${member.user.name} 会收到桌面提醒。`,
@@ -345,6 +350,7 @@ export function BossDashboard() {
 
   async function openTaskHistory(task: Task) {
     if (!selectedId) return;
+    const request = ++historyGeneration.current;
     setHistoryTaskId(task.id);
     setTaskHistory(null);
     setTaskHistoryError("");
@@ -353,13 +359,14 @@ export function BossDashboard() {
       const result = await api<TaskHistoryDetail>(
         `/api/boss/members/${selectedId}/tasks/${task.id}/history`,
       );
-      setTaskHistory(result);
+      if (request === historyGeneration.current) setTaskHistory(result);
     } catch (caught) {
+      if (request !== historyGeneration.current) return;
       setTaskHistoryError(
         caught instanceof Error ? caught.message : "任务记录加载失败",
       );
     } finally {
-      setTaskHistoryLoading(false);
+      if (request === historyGeneration.current) setTaskHistoryLoading(false);
     }
   }
 
@@ -368,9 +375,7 @@ export function BossDashboard() {
       <section className="team-audit bento-panel">
         <header>
           <div>
-            <h2>
-              {isToday(date) ? "今天，全员走到哪了？" : formatFullDate(date)}
-            </h2>
+            <h2>{isToday(date) ? "今日进度" : formatFullDate(date)}</h2>
           </div>
           <div className="date-switcher">
             <button
@@ -380,14 +385,19 @@ export function BossDashboard() {
             >
               <ArrowLeft size={16} />
             </button>
-            <button type="button" onClick={() => setDate(toDateKey(new Date()))}>
+            <button
+              type="button"
+              onClick={() => setDate(toDateKey(new Date()))}
+            >
               今天
             </button>
             <input
               type="date"
               value={date}
               aria-label="查看日期"
-              onChange={(event) => setDate(event.target.value)}
+              onChange={(event) =>
+                event.target.value && setDate(event.target.value)
+              }
             />
             <button
               type="button"
@@ -400,13 +410,15 @@ export function BossDashboard() {
         </header>
 
         <div className="team-audit__score">
-          <strong>{totals.rate}%</strong>
+          <strong>{unavailable ? "–" : totals.rate + "%"}</strong>
           <div>
             <span>全员任务完成率</span>
             <p>
-              {totals.tasks === 0
-                ? "当前日期还没有成员提交任务。"
-                : `${totals.done} / ${totals.tasks} 项已完成，${totals.unfinishedPeople} 人仍有未完成任务。`}
+              {unavailable
+                ? null
+                : totals.tasks === 0
+                  ? "当日暂无任务"
+                  : `已完成 ${totals.done} / ${totals.tasks} 项`}
             </p>
           </div>
         </div>
@@ -416,28 +428,28 @@ export function BossDashboard() {
           aria-label="全员完成率"
           aria-valuemin={0}
           aria-valuemax={100}
-          aria-valuenow={totals.rate}
+          aria-valuenow={unavailable ? undefined : totals.rate}
         >
-          <span style={{ width: `${totals.rate}%` }} />
+          {!unavailable && <span style={{ width: `${totals.rate}%` }} />}
         </div>
       </section>
 
       <section className="team-stats">
         <article className="metric-tile tile-yellow">
-          <span className="eyebrow">活跃成员</span>
-          <strong>{totals.people}</strong>
+          <span className="eyebrow">成员总数</span>
+          <strong>{unavailable ? "–" : totals.people}</strong>
         </article>
         <article className="metric-tile tile-blue">
           <span className="eyebrow">任务总量</span>
-          <strong>{totals.tasks}</strong>
+          <strong>{unavailable ? "–" : totals.tasks}</strong>
         </article>
         <article className="metric-tile tile-pink">
-          <span className="eyebrow">仍在推进</span>
-          <strong>{totals.unfinishedPeople}</strong>
+          <span className="eyebrow">未完成人数</span>
+          <strong>{unavailable ? "–" : totals.unfinishedPeople}</strong>
         </article>
         <article className="metric-tile tile-green">
-          <span className="eyebrow">未建任务</span>
-          <strong>{totals.emptyPeople}</strong>
+          <span className="eyebrow">未建任务人数</span>
+          <strong>{unavailable ? "–" : totals.emptyPeople}</strong>
         </article>
       </section>
 
@@ -458,6 +470,7 @@ export function BossDashboard() {
               <button
                 key={value}
                 className={filter === value ? "is-active" : ""}
+                aria-pressed={filter === value}
                 type="button"
                 onClick={() => setFilter(value)}
               >
@@ -468,19 +481,31 @@ export function BossDashboard() {
         </header>
 
         {error && <div className="inline-error">{error}</div>}
-        <div className="team-workspace">
+        <div className="team-workspace" aria-busy={loading}>
+          {teamErrorDate === date && (
+            <div role="alert" className="inline-error">
+              {unavailable ? "全员进度加载失败" : "进度刷新失败，显示上次结果"}{" "}
+              <button type="button" onClick={refresh}>
+                重试
+              </button>
+            </div>
+          )}
           <div className="member-grid">
             {loading ? (
               Array.from({ length: 4 }, (_, index) => (
-                <div className="member-card member-card--skeleton" key={index} />
+                <div
+                  className="member-card member-card--skeleton"
+                  aria-hidden="true"
+                  key={index}
+                />
               ))
-            ) : visibleMembers.length === 0 ? (
+            ) : unavailable ? null : visibleMembers.length === 0 ? (
               <div className="team-empty">
                 <UsersRound size={28} />
                 <b>没有匹配的成员</b>
               </div>
             ) : (
-              visibleMembers.map((member, index) => {
+              visibleMembers.map((member) => {
                 const isSelected = selectedId === member.user.id;
 
                 return (
@@ -497,26 +522,27 @@ export function BossDashboard() {
                       className={[
                         "member-card",
                         isSelected ? "is-selected" : "",
-                        `member-card--${index % 4}`,
                       ].join(" ")}
                       type="button"
                       aria-expanded={isSelected}
-                      onClick={() => setSelectedId(member.user.id)}
+                      onClick={() =>
+                        setSelectedId(isSelected ? "" : member.user.id)
+                      }
                     >
-                      <span className="member-card__topline">
-                        <span>成员 {String(index + 1).padStart(2, "0")}</span>
-                        <i>{member.user.role === "boss" ? "老板" : "成员"}</i>
-                      </span>
                       <span className="member-card__name">
                         <UserAvatar
                           user={member.user}
                           className="member-card__avatar"
                         />
                         <span>
-                          <b>{member.user.name}</b>
+                          <b title={member.user.name}>{member.user.name}</b>
                           <small>
-                            {member.user.jobTitle ||
-                              (member.user.role === "boss" ? "老板" : "成员")}
+                            {member.user.role === "boss" ? "老板" : "成员"}
+                            {member.user.jobTitle &&
+                              !["老板", "成员"].includes(
+                                member.user.jobTitle,
+                              ) &&
+                              ` · ${member.user.jobTitle}`}
                           </small>
                         </span>
                       </span>
@@ -524,9 +550,13 @@ export function BossDashboard() {
                         <i style={{ width: `${member.completionRate}%` }} />
                       </span>
                       <span className="member-card__footer">
-                        <strong>{member.completionRate}%</strong>
+                        <strong>
+                          {member.total ? `${member.completionRate}%` : "–"}
+                        </strong>
                         <span>
-                          {member.done}/{member.total} 完成
+                          {member.total
+                            ? `${member.done}/${member.total} 完成`
+                            : "未建任务"}
                           <ChevronRight size={16} />
                         </span>
                       </span>
@@ -538,19 +568,13 @@ export function BossDashboard() {
                         aria-label={`${member.user.name}的当天任务`}
                       >
                         <div className="member-inspector__topline">
-                          <span className="severity-badge">
-                            {member.total === 0
-                              ? "尚未建任务"
-                              : member.completionRate === 100
-                                ? "今日已清账"
-                                : "任务推进中"}
-                          </span>
-                          <span>
-                            {String(member.completionRate).padStart(2, "0")}%
-                          </span>
+                          <span>{isToday(date) ? "今日任务" : "当日任务"}</span>
                           {member.user.role === "member" && (
                             <button
                               className="assign-task-trigger"
+                              aria-expanded={
+                                assignmentMemberId === member.user.id
+                              }
                               type="button"
                               onClick={() =>
                                 setAssignmentMemberId((current) =>
@@ -620,11 +644,17 @@ export function BossDashboard() {
                           </form>
                         )}
                         <div className="inspector-task-list">
-                          <span>该成员的当天任务</span>
-                          {detailsLoading ? (
+                          {detailsError === selectionKey ? (
+                            <div className="inline-error" role="alert">
+                              成员任务加载失败{" "}
+                              <button type="button" onClick={refresh}>
+                                重试
+                              </button>
+                            </div>
+                          ) : detailsLoading ? (
                             <div className="inspector-skeleton" />
                           ) : selectedTasks.length === 0 ? (
-                            <p className="inspector-empty">没有创建任务。</p>
+                            <p className="inspector-empty">当日暂无任务</p>
                           ) : (
                             selectedTasks.map((task) => (
                               <button
@@ -652,11 +682,16 @@ export function BossDashboard() {
                                   )}
                                 </span>
                                 <span>
-                                  <b>{task.title}</b>
+                                  <b title={task.title}>{task.title}</b>
+                                  {task.details?.trim() && (
+                                    <span className="inspector-summary">
+                                      {task.details.trim()}
+                                    </span>
+                                  )}
                                   <small>
-                                    {
-                                      TASK_PRIORITY_META[task.priority].label
-                                    }{" "}
+                                    <span className="inspector-priority">
+                                      {TASK_PRIORITY_META[task.priority].label}
+                                    </span>{" "}
                                     ·{" "}
                                     {task.status === "done"
                                       ? "已完成"
@@ -697,18 +732,14 @@ export function BossDashboard() {
       <section className="push-composer bento-panel">
         <div className="push-composer__intro">
           <h2>发一条强提醒</h2>
-          <div className="push-wave" aria-hidden="true">
-            <span />
-            <span />
-            <span>
-              <BellRing size={24} />
-            </span>
-          </div>
         </div>
         <form onSubmit={sendNotification}>
           <label className="field">
             <span>接收人</span>
-            <select value={target} onChange={(event) => setTarget(event.target.value)}>
+            <select
+              value={target}
+              onChange={(event) => setTarget(event.target.value)}
+            >
               <option value="all">
                 {notificationRecipients.length > 0
                   ? "所有成员"
@@ -794,8 +825,7 @@ export function BossDashboard() {
                     className="dispatch-card__ding"
                     type="button"
                     disabled={
-                      Boolean(dingingId) ||
-                      dispatch.counts.pending === 0
+                      Boolean(dingingId) || dispatch.counts.pending === 0
                     }
                     onClick={() => void dingDispatch(dispatch)}
                   >
@@ -811,7 +841,8 @@ export function BossDashboard() {
                 <div className="dispatch-card__totals">
                   <span>
                     <CheckCheck size={15} />
-                    {dispatch.counts.acknowledged}/{dispatch.counts.total} 已确认
+                    {dispatch.counts.acknowledged}/{dispatch.counts.total}{" "}
+                    已确认
                   </span>
                   <span>
                     <Radio size={15} />
@@ -858,18 +889,21 @@ export function BossDashboard() {
         )}
       </section>
 
-      {historyTaskId && (
-        <TaskHistoryDrawer
-          detail={taskHistory}
-          loading={taskHistoryLoading}
-          error={taskHistoryError}
-          onClose={() => {
-            setHistoryTaskId("");
-            setTaskHistory(null);
-            setTaskHistoryError("");
-          }}
-        />
-      )}
+      {historyTaskId &&
+        createPortal(
+          <TaskHistoryDrawer
+            detail={taskHistory}
+            loading={taskHistoryLoading}
+            error={taskHistoryError}
+            onClose={() => {
+              historyGeneration.current += 1;
+              setHistoryTaskId("");
+              setTaskHistory(null);
+              setTaskHistoryError("");
+            }}
+          />,
+          document.querySelector(".app-frame") ?? document.body,
+        )}
     </div>
   );
 }
@@ -943,9 +977,7 @@ function TaskHistoryDrawer({
               <History size={15} />
               任务记录
             </span>
-            <h2 id="task-history-title">
-              {detail?.task.title ?? "正在读取…"}
-            </h2>
+            <h2 id="task-history-title">{detail?.task.title ?? "正在读取…"}</h2>
           </div>
           <button type="button" aria-label="关闭" onClick={onClose}>
             <X size={19} />
@@ -974,9 +1006,7 @@ function TaskHistoryDrawer({
                     (detail.user.role === "boss" ? "老板" : "成员")}
                 </small>
               </span>
-              <i
-                className={`priority-badge priority-${detail.task.priority}`}
-              >
+              <i className={`priority-badge priority-${detail.task.priority}`}>
                 {TASK_PRIORITY_META[detail.task.priority].label}
               </i>
             </section>
@@ -1025,9 +1055,7 @@ function TaskHistoryDrawer({
                         <b>{AUDIT_ACTION_LABEL[event.action]}</b>
                         <time>{formatDateTime(event.createdAt)}</time>
                       </header>
-                      <small>
-                        操作人：{event.actor?.name ?? "已移除账号"}
-                      </small>
+                      <small>操作人：{event.actor?.name ?? "已移除账号"}</small>
                       {event.changes.length > 0 && (
                         <div className="task-history-changes">
                           {event.changes.map((change, index) => (
@@ -1042,10 +1070,7 @@ function TaskHistoryDrawer({
                                 </del>
                                 <ArrowRight size={14} />
                                 <ins>
-                                  {formatAuditValue(
-                                    change.field,
-                                    change.after,
-                                  )}
+                                  {formatAuditValue(change.field, change.after)}
                                 </ins>
                               </p>
                             </div>

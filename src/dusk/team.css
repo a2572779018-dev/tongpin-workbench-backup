@@ -1,0 +1,497 @@
+/* Measure the actual pane, including when either navigation column is hidden. */
+.app-frame .boss-page {
+  container: team / inline-size;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  --team-mint: #89d6b7;
+}
+.boss-page .team-audit {
+  padding: 0;
+  border: none;
+  background: none;
+  box-shadow: none;
+}
+.boss-page .team-audit > header,
+.boss-page .section-heading,
+.boss-page .member-inspector__topline,
+.boss-page .assignment-composer > div,
+.boss-page .dispatch-card > header {
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+}
+.app-frame .boss-page :is(.team-audit, .section-heading, .push-composer, .receipt-board) h2 {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 550;
+  letter-spacing: 0;
+  line-height: 1.4;
+}
+.app-frame .boss-page .team-audit h2 {
+  font-size: 26px;
+}
+.boss-page .team-audit .date-switcher {
+  border-radius: 12px;
+  border: var(--hair);
+  background: var(--layer);
+  box-shadow: none;
+}
+.boss-page .date-switcher :is(button, input) {
+  font:
+    500 13px Geist,
+    "PingFang SC",
+    sans-serif;
+  color: var(--text);
+  background: none;
+  min-height: 34px;
+  padding-inline: 10px;
+  color-scheme: dark;
+}
+.boss-page .date-switcher button:hover {
+  background: #ffffff12;
+}
+.boss-page .team-audit__score {
+  align-items: center;
+  flex-direction: row;
+  margin-top: 24px;
+  gap: 16px;
+}
+.boss-page .team-audit__score > strong {
+  font: 500 42px/1.1 Geist;
+  letter-spacing: -0.05em;
+}
+.boss-page .team-audit__score > div {
+  font-size: 14px;
+  padding: 0;
+}
+.boss-page .team-audit__score span {
+  font-weight: 500;
+}
+.boss-page .team-audit__score p {
+  font-size: 13px;
+  min-height: 19px;
+  margin: 2px 0 0;
+}
+.boss-page .audit-meter {
+  margin-top: 14px;
+  height: 5px;
+}
+.boss-page .team-stats {
+  gap: 12px;
+  margin-top: 20px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+.app-frame .boss-page .metric-tile {
+  min-height: 0;
+  border-radius: 15px;
+  padding: 14px 16px;
+  gap: 7px;
+}
+.app-frame .boss-page .metric-tile span {
+  font:
+    400 13px/20px Geist,
+    "PingFang SC",
+    sans-serif;
+  letter-spacing: 0;
+  color: #b5b5bc;
+}
+.app-frame .boss-page .metric-tile strong {
+  font: 500 28px/32px Geist;
+  letter-spacing: -0.03em;
+}
+.boss-page .team-registry {
+  margin-top: 30px;
+}
+.boss-page .team-registry .filter-row {
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.boss-page .team-registry .filter-row button {
+  font:
+    500 13px Geist,
+    "PingFang SC",
+    sans-serif;
+  padding: 7px 13px;
+  min-height: 32px;
+  border-radius: 30px;
+  border: none;
+  background: #ffffff0b;
+  color: #bdbdc5;
+  box-shadow: none;
+}
+.boss-page .team-registry .filter-row button.is-active {
+  background: var(--text);
+  color: var(--paper);
+}
+.boss-page .team-workspace {
+  margin-top: 14px;
+}
+.boss-page .member-grid,
+.boss-page .member-grid .member-ledger {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  box-shadow: none;
+}
+.boss-page .member-grid .member-ledger {
+  gap: 0;
+}
+.boss-page .member-grid .member-card {
+  height: 76px;
+  min-height: 0;
+  grid-template-columns: minmax(0, 1fr) minmax(68px, 25%) auto;
+  padding: 12px 18px;
+  align-items: center;
+  align-content: center;
+  gap: 20px;
+  border: var(--hair);
+  border-radius: 16px;
+  background: var(--layer);
+  color: var(--text);
+  box-shadow: none;
+  transform: none;
+}
+.boss-page .member-grid .member-card::after {
+  content: none;
+}
+.boss-page .member-grid .member-card:hover {
+  background: #212125;
+}
+.boss-page .member-grid .member-card.is-selected {
+  background: #1c1c20;
+  border-radius: 16px 16px 0 0;
+}
+.boss-page .member-card__name {
+  margin: 0;
+  min-width: 0;
+  gap: 12px;
+}
+.boss-page .member-card__avatar {
+  width: 38px;
+  height: 38px;
+  font-size: 16px;
+  box-shadow: none;
+  border: var(--hair);
+  border-radius: 50%;
+}
+.boss-page .member-card__name :is(b, small) {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.boss-page .member-card__name b {
+  font-size: 16px;
+  letter-spacing: 0;
+  font-weight: 550;
+}
+.boss-page .member-card__name small {
+  color: var(--sub);
+  font-size: 12px;
+}
+.boss-page .member-card__progress {
+  margin: 0;
+  height: 5px;
+  background: #ffffff12;
+  border: none;
+}
+.boss-page .member-card__progress i {
+  background: var(--team-mint);
+}
+.boss-page .member-card__footer {
+  margin: 0;
+  gap: 18px;
+}
+.boss-page .member-card__footer strong {
+  font: 500 16px Geist;
+  min-width: 48px;
+}
+.boss-page .member-card__footer > span {
+  color: #bdbdc6;
+  gap: 10px;
+  font-size: 13px;
+  min-width: 86px;
+  justify-content: flex-end;
+  font-weight: 400;
+}
+.boss-page .member-card__footer svg {
+  transition: transform 180ms var(--quick);
+}
+.boss-page .member-card.is-selected .member-card__footer svg {
+  transform: rotate(90deg);
+}
+.boss-page .member-grid .member-inspector {
+  border: var(--hair);
+  border-top: none;
+  background: #141416;
+  padding: 14px;
+  min-height: 0;
+  border-radius: 0 0 16px 16px;
+  color: var(--text);
+}
+.boss-page .member-inspector__topline > span {
+  font:
+    500 14px/32px Geist,
+    "PingFang SC",
+    sans-serif;
+  padding-left: 4px;
+}
+.boss-page .member-inspector .assign-task-trigger {
+  background: #ffffff0e;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text);
+  padding: 7px 13px;
+  border: var(--hair);
+  border-radius: 20px;
+  box-shadow: none;
+}
+.boss-page .member-inspector .inspector-task-list {
+  margin-top: 12px;
+  gap: 8px;
+  grid-template-columns: minmax(0, 1fr);
+}
+.boss-page .inspector-task-list .inspector-task-card[class*="inspector-task--"] {
+  position: relative;
+  min-height: 82px;
+  padding: 10px 14px;
+  gap: 12px;
+  color: var(--text);
+  background:
+    linear-gradient(110deg, color-mix(in srgb, var(--priority) 6%, transparent), transparent 65%), #1b1b1f;
+  border: var(--hair);
+  border-radius: 12px;
+  transform: none;
+  box-shadow: none;
+  transition: border-color 0.15s ease;
+}
+.boss-page .inspector-task-list .inspector-task-card:hover {
+  border-color: #ffffff34;
+}
+.boss-page .inspector-task-card .mini-state {
+  width: 22px;
+  flex: none;
+  color: var(--priority);
+  background: color-mix(in srgb, var(--priority) 11%, transparent);
+  border: none;
+  border-radius: 50%;
+}
+.boss-page .inspector-task-card.is-done .mini-state {
+  color: var(--team-mint);
+  background: #89d6b715;
+}
+.boss-page .inspector-task-card > span:nth-child(2) {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 3px;
+}
+.boss-page .inspector-task-card b {
+  font:
+    500 15px/20px Geist,
+    "PingFang SC",
+    sans-serif;
+}
+.boss-page .inspector-task-card.is-done b {
+  text-decoration: line-through;
+  color: #aeaeb7;
+}
+.boss-page .inspector-task-card .inspector-summary {
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  color: #bcbcc3;
+  font-size: 13px;
+  line-height: 17px;
+}
+.boss-page .inspector-task-list .inspector-task-card[class*="inspector-task--"] small {
+  margin: 0;
+  color: #acacb5;
+  font:
+    400 12px/17px Geist,
+    "PingFang SC",
+    sans-serif;
+}
+.boss-page .inspector-task-card__history {
+  color: var(--sub);
+}
+.boss-page .member-inspector .inspector-skeleton {
+  min-height: 82px;
+  height: 82px;
+}
+.boss-page .member-inspector .assignment-composer {
+  border: var(--hair);
+  background: var(--layer);
+  grid-template-columns: minmax(0, 1fr);
+}
+.boss-page :is(.assignment-composer, .push-composer) :is(input, textarea, select) {
+  border: var(--line);
+  box-shadow: none;
+  background: #101012;
+  color: var(--text);
+  min-width: 0;
+  max-width: 100%;
+  font-size: 14px;
+}
+.boss-page .assignment-composer label {
+  white-space: nowrap;
+}
+.boss-page :is(.push-composer, .receipt-board) {
+  margin-top: 24px;
+  padding: 20px;
+  border: var(--hair);
+  background: var(--layer);
+  box-shadow: none;
+  border-radius: 16px;
+}
+.boss-page .push-composer {
+  grid-template-columns: minmax(0, 1fr);
+  gap: 18px;
+}
+.boss-page .push-composer__intro {
+  min-height: 0;
+  padding: 0;
+  background: none;
+  border: 0;
+}
+.boss-page .push-composer > form {
+  background: none;
+  padding: 0;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.boss-page .push-composer > form > :nth-child(n + 3) {
+  grid-column: 1/-1;
+}
+.boss-page .push-composer > form > .field {
+  min-width: 0;
+}
+.boss-page .push-composer > form > .field > :is(input, select, textarea) {
+  box-shadow: none;
+}
+.boss-page .receipt-board__header {
+  border-bottom: var(--hair);
+}
+.boss-page .receipt-board__empty {
+  min-height: 90px;
+}
+.boss-page .dispatch-card {
+  border: var(--line);
+  box-shadow: none;
+  background: var(--paper);
+}
+.boss-page .dispatch-card p {
+  color: #bdbdc5;
+}
+.boss-page .dispatch-card :is(p, h3) {
+  overflow-wrap: anywhere;
+}
+.boss-page .dispatch-card__totals {
+  background: none;
+  border-block: var(--hair);
+}
+.app-frame .task-history-drawer {
+  background: #19191c;
+  box-shadow: -12px 0 36px #0003;
+  color: var(--text);
+}
+.app-frame .task-history-drawer__header h2 {
+  font-size: 20px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.app-frame .task-history-facts > div {
+  background: #ffffff06;
+}
+@container team (max-width:540px) {
+  .boss-page .team-stats {
+    gap: 7px;
+  }
+  .app-frame .boss-page .metric-tile {
+    padding: 12px 9px;
+  }
+  .app-frame .boss-page .team-audit h2 {
+    font-size: 20px;
+  }
+  .boss-page .member-grid .member-card {
+    gap: 12px;
+    padding-inline: 12px;
+  }
+  .boss-page .team-registry .filter-row button {
+    padding: 7px 10px;
+  }
+  .boss-page .push-composer > form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@container team (max-width:420px) {
+  .boss-page .team-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .boss-page .member-grid .member-card {
+    grid-template-columns: minmax(0, 1fr) auto;
+    height: 90px;
+    gap: 8px;
+  }
+  .boss-page .member-card__progress {
+    grid-column: 1/-1;
+    grid-row: 2;
+  }
+  .boss-page .member-card__footer {
+    gap: 5px;
+  }
+}
+
+.boss-page .dispatch-card :is(.receipt-person, .dispatch-card__ding, .dispatch-card__totals span) {
+  border: var(--hair);
+  background: #ffffff0b;
+  box-shadow: none;
+}
+.boss-page .dispatch-card .receipt-person small {
+  color: #bcc1ce;
+}
+.boss-page .receipt-person.is-acknowledged small {
+  color: var(--team-mint);
+}
+.boss-page .receipt-person.is-delivered small {
+  color: var(--ice);
+}
+.boss-page .inspector-priority {
+  color: var(--priority);
+  font-weight: 500;
+}
+.boss-page .member-grid .member-card--skeleton {
+  pointer-events: none;
+}
+.boss-page .member-grid .member-card--skeleton::before {
+  content: "";
+  width: 66%;
+  height: 11px;
+  border-radius: 6px;
+  background: #ffffff0c;
+}
+.app-frame .task-history-owner .task-history-owner__avatar,
+.boss-page .receipt-person .receipt-person__avatar {
+  width: 38px;
+  height: 38px;
+  flex: 0 0 38px;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 50%;
+  font-size: 15px;
+}
+.boss-page .member-inspector .inspector-skeleton {
+  border: var(--hair);
+  background: #1b1b1f;
+}
+.boss-page .member-inspector .inspector-empty {
+  margin: 0;
+  color: var(--sub);
+}
+.boss-page :is(.push-composer, .assignment-composer) :is(input, textarea)::placeholder {
+  color: #9999a2;
+}
+.app-frame .task-history-owner {
+  background: #ffffff06;
+  border: var(--hair);
+}
+.app-frame .task-history-owner > span:not(.user-avatar) {
+  overflow-wrap: anywhere;
+}
