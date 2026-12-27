@@ -294,7 +294,7 @@ export function LoraChainDashboardView({
         <article>
           <span>今日交易</span>
           <strong>{displayMetric(data?.transactions.todayTotal ?? null, baselineLabel)}</strong>
-          <b>昨日 {displayLoraValue(data?.transactions.yesterdayTotal, "—")} · 成功率 {successRate}</b>
+          <b className="lora-trade-meta">昨日 {displayLoraValue(data?.transactions.yesterdayTotal, "—")} · 成功率 {successRate}</b>
         </article>
         <article className="lora-price-kpi">
           <span>LRB / USDT</span>

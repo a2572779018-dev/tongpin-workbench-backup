@@ -37,31 +37,38 @@ function plannedCount(member: Pick<ReportMember, "planned" | "scheduled">) {
  */
 export function memberActivityNote(member: ReportMember, periodWord: string) {
   const parts = [`${periodWord}新建 ${member.selfCreated} 项${member.createdForLater ? `（${member.createdForLater} 项排在之后的日期）` : ""}`];
+  if (member.carriedOver) parts.push(`结转 ${member.carriedOver} 项`);
   if (member.assigned) parts.push(`老板派发 ${member.assigned} 项`);
   parts.push(`${periodWord}共完成 ${member.completed} 项${member.completed !== member.scheduledDone ? "（含其他日期的任务）" : ""}`);
   if (member.postponed) parts.push(`改期 ${member.postponed} 项`);
   return parts.join(" · ");
 }
 
+function percentage(done: number, total: number) {
+  if (!Number.isFinite(total) || total <= 0 || !Number.isFinite(done)) return null;
+  return Math.max(0, Math.min(100, Math.round((done / total) * 100)));
+}
+
 function Donut({ value, label }: { value: number; label: string }) {
-  const normalized = Math.max(0, Math.min(100, value));
   const radius = 38;
   const circumference = 2 * Math.PI * radius;
-  const dash = (normalized / 100) * circumference;
+  const dash = (value / 100) * circumference;
   return (
-    <div className="work-report-donut" aria-label={`${label} ${normalized}%`}>
+    <div className="work-report-donut" aria-label={`${label} ${value}%`}>
       <svg viewBox="0 0 96 96" role="img">
         <circle className="work-report-donut__track" cx="48" cy="48" r={radius} />
-        <circle
-          className="work-report-donut__value"
-          cx="48"
-          cy="48"
-          r={radius}
-          strokeDasharray={`${dash} ${circumference - dash}`}
-        />
+        {value > 0 && (
+          <circle
+            className="work-report-donut__value"
+            cx="48"
+            cy="48"
+            r={radius}
+            strokeDasharray={`${dash} ${circumference - dash}`}
+          />
+        )}
       </svg>
       <span>
-        <b>{normalized}%</b>
+        <b>{value}%</b>
         <small>{label}</small>
       </span>
     </div>
@@ -91,9 +98,7 @@ export function BossWorkReportModal({
   const kind = automaticWorkReportKind(report.reportDate);
   const section = report[kind];
   const reportLabel = automaticWorkReportLabel(report.reportDate);
-  const participation = section.summary.people
-    ? Math.round((section.summary.activePeople / section.summary.people) * 100)
-    : 0;
+  const participation = percentage(section.summary.activePeople, section.summary.people) ?? 0;
   const periodWord = kind === "daily" ? "昨日" : kind === "weekly" ? "上周" : "上月";
   const summaryPlanned = plannedCount(section.summary);
 
@@ -133,12 +138,12 @@ export function BossWorkReportModal({
               <article><span>进行中</span><b>{section.summary.doing}</b></article>
             </div>
             <div className="work-report-charts">
-              <Donut value={section.summary.completionRate} label="计划完成率" />
+              <Donut value={percentage(section.summary.scheduledDone, summaryPlanned) ?? 0} label="计划完成率" />
               <Donut value={participation} label="员工参与率" />
             </div>
             <p className="work-report-explain">
               计划完成率：{periodWord}计划的 {summaryPlanned} 项任务中已完成 {section.summary.scheduledDone} 项。
-              员工参与率：{section.summary.people} 位员工中 {section.summary.activePeople} 位{periodWord}有新建或完成。
+              员工参与率：{section.summary.people} 位员工中 {section.summary.activePeople} 位{periodWord}新建、结转、获派或完成任务。
             </p>
           </section>
 
@@ -155,7 +160,7 @@ export function BossWorkReportModal({
                 {section.members.map((member) => {
                   const planned = plannedCount(member);
                   // The bar and the number come from the same two counts, so they always agree.
-                  const percent = planned ? Math.round((member.scheduledDone / planned) * 100) : null;
+                  const percent = percentage(member.scheduledDone, planned);
                   return (
                     <article key={member.user.id} className="work-report-member">
                       <div className="work-report-member__person">

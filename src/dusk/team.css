@@ -542,7 +542,7 @@
 .app-frame .work-report-kpis b { font: 550 28px Geist, sans-serif; }
 .app-frame .work-report-donut { background: none; border: none; }
 .app-frame .work-report-donut__track { stroke: #34343b; }
-.app-frame .work-report-donut__value { stroke: #96dabb; }
+.app-frame .work-report-donut__value { stroke: #96dabb; stroke-linecap: butt; }
 .app-frame .work-report-donut:nth-child(2) .work-report-donut__value { stroke: #91bbff; }
 .app-frame .work-report-member { border-bottom: var(--hair); }
 .app-frame .work-report-member:nth-child(even) { background: #ffffff03; }

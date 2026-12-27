@@ -332,6 +332,10 @@
   overflow: visible;
 }
 .app-frame .lora-dashboard-page .lora-kpi-grid b { line-height: 1.55; }
+.app-frame .lora-dashboard-page .lora-kpi-grid b.lora-trade-meta {
+  word-break: keep-all;
+  text-wrap: balance;
+}
 .app-frame .lora-kpi-grid > article { container-type: inline-size; }
 .app-frame .lora-dashboard-page .lora-price-kpi strong {
   font-size: clamp(19px, 16cqw, 30px);

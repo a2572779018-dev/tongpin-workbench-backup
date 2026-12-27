@@ -616,6 +616,7 @@ async function run(role, views) {
       await find('.work-report-dialog');
       await js("window.shiftTime('15:03:11')");
       await until("document.querySelector('#work-report-title').textContent==='BOSS，下午好'");
+      assert.equal(await js("getComputedStyle(document.querySelector('.work-report-donut__value')).strokeLinecap"), "butt");
       await shot("report");
       await js("window.shiftTime('10:01:00')");
       await until("document.querySelector('#work-report-title').textContent==='BOSS，早上好'");
@@ -936,6 +937,17 @@ async function run(role, views) {
         assert.equal(await js("document.querySelectorAll('.lora-data-table').length"), 2);
         assert(await js(`[...document.querySelectorAll(".lora-kpi-grid :is(b,strong)")].every(el=>
           el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1)`));
+        const rateLines = await js(`(() => {
+          const note = [...document.querySelectorAll(".lora-kpi-grid b")].find(b => b.textContent.includes("成功率"));
+          const node = [...note.childNodes].find(n => n.textContent.includes('成功率'));
+          const start = node.textContent.indexOf("成功率");
+          if (start < 0) return -1;
+          const range = document.createRange();
+          range.setStart(node, start);
+          range.setEnd(note, note.childNodes.length);
+          return new Set([...range.getClientRects()].map(rect => Math.round(rect.top))).size;
+        })()`);
+        assert.equal(rateLines, 1, "success rate should stay on one line with its value");
         await js("document.querySelector('.lora-chart-grid').scrollIntoView({block:'center'})");
         await wait(410);
         await shot("dot-charts");

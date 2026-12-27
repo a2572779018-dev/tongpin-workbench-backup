@@ -17,6 +17,32 @@ describe("boss work report modal", () => {
       .toBe("昨日新建 17 项 · 老板派发 1 项 · 昨日共完成 9 项（含其他日期的任务） · 改期 2 项");
   });
 
+  it("counts and explains participation by carryover and assignment", () => {
+    const carried = member({ selfCreated: 0, completed: 0, createdForLater: 0, scheduledDone: 0, carriedOver: 3 });
+    expect(memberActivityNote(carried, "昨日")).toContain("结转 3 项");
+  });
+
+  it.each([0, 1, 99, 100])("draws the plan ring from the same counts at %i%%", done => {
+    const row = member({ planned: 100, scheduled: 100, scheduledDone: done, completed: done,
+      selfCreated: 0, createdForLater: 0, completionRate: 50 });
+    const { user: _user, ...counts } = row;
+    const section: BossWorkReportSection = {
+      period: { kind: "daily", startDate: "2026-09-26", endDate: "2026-09-26" },
+      summary: { ...counts, people: 1, activePeople: done > 0 ? 1 : 0 },
+      members: [row],
+    };
+    const report = { reportDate: "2026-09-27", generatedAt: "", status: null,
+      daily: section, weekly: section, monthly: section } as unknown as BossWorkReportBundle;
+    const html = renderToStaticMarkup(createElement(BossWorkReportModal, {
+      report, busy: false, error: "", onClose: () => undefined, onRead: () => undefined,
+      onNudge: () => undefined, nudgingMemberId: "", nudgedMemberIds: new Set<string>(),
+    }));
+    expect(html).toContain(`aria-label="计划完成率 ${done}%"`);
+    expect(html.match(/work-report-donut__track/g)).toHaveLength(2);
+    expect(html.match(/work-report-donut__value/g) ?? []).toHaveLength(done ? 2 : 0);
+    expect(html).toContain("新建、结转、获派或完成任务");
+  });
+
   it("shows the plan, not the activity, next to the completion rate", () => {
     const section: BossWorkReportSection = {
       period: { kind: "daily", startDate: "2026-09-26", endDate: "2026-09-26" },
