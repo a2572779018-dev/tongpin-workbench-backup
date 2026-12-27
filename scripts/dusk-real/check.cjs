@@ -48,7 +48,11 @@ function fixture(role, dashboard) {
     date,
     status,
     title: ["核对本周工作计划", "确认客户回访时间", "整理发布清单"][i],
-    details: "核对交付时间和负责人。",
+    details: [
+      "与各组确认本周目标和交付节点。",
+      "约在周四下午，提前整理客户反馈。",
+      "已核对发布范围，归档最终版本。",
+    ][i],
     priority: "p" + i,
     origin: "self",
     assignedBy: null,
@@ -155,11 +159,33 @@ function fixture(role, dashboard) {
         ...tasks[0],
         title,
         id: "more-" + index,
-        priority: "p2",
+        priority: ["p2", "p3", "p4", "p0", "p2", "p3", "p3", "p1", "p4"][index],
+        details: [
+          "补充边界条件和验收标准。",
+          "标记每项决定对应的负责人。",
+          "",
+          "联调、回归和备份检查",
+          "等待设计确认",
+          "确认下周二前可交付的最终内容",
+          "已发周报",
+          "与供应商核对数量和费用",
+          "   ",
+        ][index],
         status: index === 0 ? "doing" : index < 6 ? "todo" : "done",
         updatedAt: new Date(now - index * 900000 - 1800000).toISOString(),
       });
     });
+  }
+  if (role === "member" && sessionStorage.longBoard) {
+    for (let i = 0; i < 30; i++) {
+      tasks.push({
+        ...tasks[0],
+        title: "回归任务 " + (i + 1),
+        id: "stress-" + i,
+        details: "longtext".repeat(60),
+      });
+      pending.push({ ...history[0], title: "待结转 " + (i + 1), id: "pending-" + i });
+    }
   }
   const summary = {
     done: tasks.filter((t) => t.status === "done").length,
@@ -316,6 +342,93 @@ async function run(role, views) {
     await js('document.querySelector("dialog.dusk-dialog[open]")?.requestClose()');
     await until('!document.querySelector("dialog.dusk-dialog[open]")');
   }
+  async function hover(selector) {
+    const point = await js(`(() => {
+      const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect();
+      return { x: Math.round(r.left+r.width/2), y: Math.round(r.top+r.height/2) };
+    })()`);
+    wc.sendInputEvent({ type: "mouseMove", ...point });
+    await wait(55);
+    return point;
+  }
+  async function checkGlow() {
+    await hover(".dusk-metrics button");
+    await find(".dusk-button-glow");
+    const point = await hover(".dusk-metrics button:nth-child(2)");
+    assert(
+      await js(
+        `document.querySelector(".dusk-button-glow").getAnimations().some(a=>a.effect.getKeyframes()[0].transform.includes("translate"))`,
+      ),
+    );
+    await wait(330);
+    assert(
+      await js(`(() => {
+      const glow = document.querySelector(".dusk-button-glow");
+      const r = glow.getBoundingClientRect();
+      return getComputedStyle(glow).pointerEvents==="none" &&
+        Math.abs(r.left+r.width/2-${point.x})<2 &&
+        document.elementFromPoint(${point.x},${point.y}).closest("button")===document.querySelector(".dusk-metrics button:nth-child(2)");
+    })()`),
+    );
+    await hover(".dusk-strip .dusk-bell");
+    await find(".dusk-button-glow");
+    await hover(".dusk-pages button");
+    await until("!document.querySelector('.dusk-button-glow')");
+    await hover("#dusk-header .new");
+    await find(".dusk-button-glow");
+    await js("document.querySelector('.app-content').scrollTop=5");
+    await until("!document.querySelector('.dusk-button-glow')");
+    await js("document.querySelector('.app-content').scrollTop=0");
+    wc.sendInputEvent({ type: "mouseMove", x: 8, y: 8 });
+  }
+  async function checkBacklog(view) {
+    await find(".task-backlog-entry>button");
+    const samples = await js(`(async () => {
+      const page = document.querySelector(".app-content");
+      const button = document.querySelector(".task-backlog-entry>button");
+      page.scrollTop = 94;
+      button.focus({preventScroll:true});
+      const frame = () => new Promise(requestAnimationFrame);
+      await frame();
+      const start = page.scrollTop, width = page.clientWidth;
+      button.click();
+      const samples = [];
+      for (let n = 0; n < 20; n++) {
+        await frame();
+        const rect = document.querySelector(".task-backlog-overlay")?.getBoundingClientRect();
+        if (rect) samples.push([page.scrollTop - start, scrollY, rect.left, rect.top, rect.width - innerWidth, rect.height - innerHeight, page.clientWidth - width].map(Math.round));
+      }
+      return {samples,start};
+    })()`);
+    console.log(
+      "backlog",
+      view,
+      "start",
+      samples.start,
+      "first",
+      samples.samples[0],
+      "last",
+      samples.samples.at(-1),
+    );
+    if (view === "compact") {
+      await click(".task-backlog-day>button");
+      assert.equal(await js("document.querySelectorAll('.task-backlog-list input:checked').length"), 32);
+      await click(".task-backlog-day>button");
+      await js("document.querySelector('.task-backlog-list').scrollTop=260");
+      assert.equal(await js("document.querySelector('.task-backlog-list').scrollTop"), 260);
+      assert.equal(await js("document.querySelector('.app-content').scrollTop"), samples.start);
+    }
+    await shot(view === "overview" ? "backlog" : view + "-backlog");
+    await escape();
+    await until("!document.querySelector('.task-backlog-panel')");
+    assert(
+      samples.samples.length >= 15 && samples.samples.every((frame) => frame.every((x) => Math.abs(x) <= 1)),
+      view + " modal must cover viewport without page scroll",
+    );
+    assert.equal(await js("document.querySelector('.app-content').scrollTop"), samples.start);
+    assert(await js("document.activeElement.matches('.task-backlog-entry>button')"));
+    await js("document.querySelector('.app-content').scrollTop=0");
+  }
   try {
     await w.loadFile(file);
     if (role === "member") {
@@ -347,11 +460,8 @@ async function run(role, views) {
         ),
       );
       await find(".dusk-hours");
-      await click(".task-backlog-entry>button");
-      await find(".task-backlog-panel");
-      await shot("backlog");
-      await escape();
-      await until("!document.querySelector('.task-backlog-panel')");
+      await checkGlow();
+      await checkBacklog("overview");
       await click("#dusk-header .new");
       await find(".dusk-compose");
       await shot("new");
@@ -361,14 +471,36 @@ async function run(role, views) {
       await shot("calendar");
       await click('[data-view="home"]');
       await shot("board");
+      await hover(".lane-task__copy");
+      await find(".dusk-button-glow");
+      await hover(".compact-calendar__trigger");
+      await wait(300);
+      await shot("hover");
+      wc.sendInputEvent({ type: "mouseMove", x: 8, y: 8 });
+      await checkBacklog("board");
       assert(
         await js(
-          "!document.querySelector('.layout-switcher,.lane-task .user-avatar,.lane-task__copy small')",
+          "!document.querySelector('.layout-switcher,.lane-task .user-avatar,.dusk-filter,.dusk-board-tools button[aria-pressed]')",
         ),
       );
       await find(".lane-task");
+      assert.equal(await js("document.querySelectorAll('.status-lane').length"), 3);
+      const styles = await js(`Array.from({length:5},(_,i)=>{
+        const card=document.querySelector(".lane-task--priority-p"+i);
+        const badge=card.querySelector(".priority-badge");
+        const accent=getComputedStyle(card,"::before").backgroundColor;
+        return {color:getComputedStyle(badge).color,accent,text:badge.textContent};
+      })`);
+      assert.equal(new Set(styles.map((s) => s.color)).size, 5);
+      styles.forEach((s, i) => {
+        assert.equal(s.color, s.accent);
+        assert.equal(s.text, "P" + i);
+      });
+      assert.equal(await js("document.querySelectorAll('.lane-task__copy small').length"), 10);
+      const description = await js("document.querySelector('.lane-task__copy small').textContent");
       await click(".lane-task__copy");
       await find(".task-editor textarea");
+      assert.equal(await js("document.querySelector('.task-editor textarea').value"), description);
       assert(
         await js(
           `['任务标题','任务说明','任务日期','优先级'].every(t=>document.querySelector('.task-editor').textContent.includes(t)) && !document.body.innerText.includes('参考素材')`,
@@ -396,16 +528,38 @@ async function run(role, views) {
       await click(".dusk-metrics button");
       await find("dialog.dusk-dialog .dusk-results button");
       await shot("metrics");
-      await click("dialog.dusk-dialog .dusk-results button");
+      await js(
+        `[...document.querySelectorAll("dialog.dusk-dialog .dusk-results button")].find(b=>b.textContent.includes("确认客户回访时间")).click()`,
+      );
       await find(".task-editor input[readonly]");
       await find(".task-editor select:disabled");
       await click('.task-editor button[aria-label="关闭"]');
+      const switches = () =>
+        js(`[...document.querySelectorAll(".dusk-toggles button")].map(el=>{
+        const r=el.getBoundingClientRect();
+        return [r.left,r.top,r.width,r.height,el.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2))];
+      })`);
+      const originalSwitches = await switches();
+      assert(originalSwitches.every((r) => r[4] && r[0] > 65));
       for (const i of [0, 1, 0, 1]) {
         const btn = "document.querySelectorAll('.dusk-toggles button')[" + i + "]";
         const old = await js(btn + ".ariaPressed");
-        await js(btn + ".click()");
-        await wait(360);
+        const [x, y, width, height] = originalSwitches[i];
+        const center = { x: x + width / 2, y: y + height / 2 };
+        wc.sendInputEvent({ type: "mouseMove", ...center });
+        wc.sendInputEvent({ type: "mouseDown", button: "left", clickCount: 1, ...center });
+        wc.sendInputEvent({ type: "mouseUp", button: "left", clickCount: 1, ...center });
+        await wait(100);
+        assert.deepEqual(await switches(), originalSwitches);
+        await wait(425);
+        assert.deepEqual(await switches(), originalSwitches);
         assert.equal(await js(btn + ".ariaPressed"), old === "true" ? "false" : "true");
+        const mode = await js(
+          "[...document.querySelectorAll('.dusk-toggles button')].map(b=>+!b.matches('[aria-pressed=false]')).join('')",
+        );
+        await shot("nav-" + mode);
+        const below = mode[1] === "1" ? ".dusk-searchbar button" : ".app-content";
+        assert(await js(q(below) + ".getBoundingClientRect().top>=28"), mode + " overlap");
       }
       await click(".dusk-gear");
       const slider = q("dialog.dusk-dialog input[type=range]");
@@ -422,8 +576,17 @@ async function run(role, views) {
       await until("document.documentElement.dataset.photo==='yes'");
       await wait(450);
       await shot("settings");
+      await hover("dialog.dusk-dialog .dusk-switch");
+      await find("dialog .dusk-button-glow");
+      await click("dialog .dusk-switch:last-of-type");
+      await until("document.documentElement.dataset.motion==='off'");
+      await hover("dialog.dusk-dialog header button");
+      assert(!(await js("!!document.querySelector('.dusk-button-glow')")));
+      await click("dialog .dusk-switch:last-of-type");
+      await until("document.documentElement.dataset.motion==='on'");
       await escape();
       await shot("custom");
+      await js("sessionStorage.longBoard='yes'");
       await w.loadFile(file);
       await until("document.documentElement.dataset.photo==='yes'");
       await click(".dusk-gear");
@@ -434,6 +597,13 @@ async function run(role, views) {
       await shot("compact");
       await click('[data-view="home"]');
       await shot("small-board");
+      await checkBacklog("compact");
+      assert((await js("document.querySelectorAll('.lane-task').length")) >= 42);
+      assert(
+        await js(
+          `[...document.querySelectorAll(".lane-task__copy small")].every(el=>el.offsetHeight<=40 && el.offsetHeight>0)`,
+        ),
+      );
       assert(
         await js(
           "[...document.querySelectorAll('.dusk-scrollside,.app-content,.lane-dashboard')].every(el=>el.scrollWidth<=el.clientWidth+1)",

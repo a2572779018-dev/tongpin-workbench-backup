@@ -1,4 +1,5 @@
 import { Mark } from "./Mark";
+import { bindButtonGlow } from "./buttonGlow";
 import {
   createContext,
   useContext,
@@ -169,6 +170,7 @@ export function DuskNav({
         ];
   const active = items.findIndex((item) => item.view === navView);
   const first = useRef(true);
+  useEffect(bindButtonGlow, [navView]);
   useEffect(() => {
     const seq = ++loadId.current;
     getWallpaper(user.id)
@@ -266,7 +268,7 @@ export function DuskNav({
     <>
       <div className="dusk-drag" />
       {createPortal(
-        <div className="dusk-toggles" data-rail={prefs.rail} data-menu={prefs.menu}>
+        <div className="dusk-toggles" role="group" aria-label="侧栏显示">
           {(
             [
               ["rail", "图标栏", Columns2],
@@ -293,7 +295,6 @@ export function DuskNav({
             <div className="dusk-mark">
               <Mark />
             </div>
-            <div className="dusk-toggle-gap" />
             {user.role !== "admin" && (
               <button title="通讯录" aria-label="通讯录" onClick={contacts}>
                 <MessageCircle />

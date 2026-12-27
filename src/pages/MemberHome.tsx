@@ -1324,8 +1324,6 @@ function LaneTaskBoard({
     }
   }
 
-  const [lane,setLane]=useState<TaskStatus|"all">("all");
-  useEffect(()=>setLane("all"),[selectedDate,highlightTaskId]);
   return (
     <section className="lane-dashboard">
       <header
@@ -1422,10 +1420,8 @@ function LaneTaskBoard({
         </div>
 
       </header>
-      <div className="dusk-filter">
-        <button aria-pressed={lane==="all"} onClick={()=>setLane("all")}>全部 {listUnavailable||loading?"":tasks.length}</button>
-        {(["todo","doing","done"] as const).map(id=><button key={id} aria-pressed={lane===id} onClick={()=>setLane(id)}>{LANE_COLUMNS.find(c=>c.status===id)?.label}</button>)}
-        {!loading&&!listUnavailable&&<span>{progress}% 完成</span>}
+      <div className="dusk-board-tools">
+        {!loading && !listUnavailable && <span>{progress}% 完成</span>}
         {backlog}
       </div>
       {isPastDate && pastSyncBar}
@@ -1433,7 +1429,7 @@ function LaneTaskBoard({
       {error && <div className="inline-error lane-dashboard__error">{error}</div>}
 
       <div className="status-lanes" data-testid="status-lanes">
-        {LANE_COLUMNS.filter(column=>lane==="all"||column.status===lane).map((column) => {
+        {LANE_COLUMNS.map((column) => {
           const items = tasks.filter((task) => task.status === column.status);
           const isDropTarget =
             Boolean(draggingTaskId) && dragOverStatus === column.status;
@@ -1578,10 +1574,12 @@ function LaneTaskBoard({
                         }}
                       >
                         <b>{task.title}</b>
+                        {task.details?.trim() && <small>{task.details.trim()}</small>}
                       </button>
                       <div className="lane-task__meta">
                         <span
                           className={`priority-badge priority-${task.priority}`} title={TASK_PRIORITY_META[task.priority].label}
+                          aria-label={TASK_PRIORITY_META[task.priority].label}
                         >
                           {task.priority.toUpperCase()}
                         </span>

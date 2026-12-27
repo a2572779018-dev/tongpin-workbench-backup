@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
+import { createPortal } from "react-dom";
 import { CalendarDays, X } from "lucide-react";
 import { useAuth } from "../auth/AuthContext";
 import { useNoticeCenter } from "./NoticeCenter";
@@ -41,10 +42,10 @@ export function TaskBacklog({ onViewDate, selected, setSelected, businessToday, 
     document.addEventListener("visibilitychange", refresh);
     return () => { alive.current = false; requestId.current++; window.removeEventListener("focus", refresh); window.removeEventListener("tongpin:task-sync", refresh); document.removeEventListener("visibilitychange", refresh); };
   }, [load, session?.user.id]);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!open) return;
     const previous = document.activeElement as HTMLElement | null;
-    dialog.current?.querySelector<HTMLButtonElement>("button")?.focus();
+    dialog.current?.querySelector<HTMLButtonElement>("button")?.focus({ preventScroll: true });
     const keyboard = (event: KeyboardEvent) => {
       if (event.key === "Escape" && !state.current.busy) { setOpen(false); return; }
       if (event.key !== "Tab") return;
@@ -54,7 +55,7 @@ export function TaskBacklog({ onViewDate, selected, setSelected, businessToday, 
       else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first?.focus(); }
     };
     document.addEventListener("keydown", keyboard);
-    return () => { document.removeEventListener("keydown", keyboard); if (previous?.isConnected) previous.focus(); };
+    return () => { document.removeEventListener("keydown", keyboard); if (previous?.isConnected) previous.focus({ preventScroll: true }); };
   }, [open]);
   async function sync() {
     if (state.current.busy || selected.size === 0) return;
@@ -131,7 +132,8 @@ export function TaskBacklog({ onViewDate, selected, setSelected, businessToday, 
     <div className="task-backlog-entry">
       <button type="button" disabled={submitting} onClick={() => { setOpen(true); if (!state.current.busy && !loading) void load(); }} aria-label={`往日未完成 ${page.total} 项`}><CalendarDays size={17} />往日未完成 <b>{loading && !page.tasks.length ? "…" : error && !open ? "重试" : page.total}</b></button>
     </div>
-    {open && <div className="task-backlog-overlay" onClick={event => { if (event.target === event.currentTarget && !state.current.busy) setOpen(false); }}>
+    {/* The animated board is a transformed containing block. Keep the modal viewport-relative. */}
+    {open && createPortal(<div className="task-backlog-overlay" onClick={event => { if (event.target === event.currentTarget && !state.current.busy) setOpen(false); }}>
       <section ref={dialog} className="task-backlog-panel" role="dialog" aria-modal="true" aria-labelledby="task-backlog-title">
         <header><h2 id="task-backlog-title">往日未完成 <small>{page.total}</small></h2><button type="button" aria-label="关闭往日未完成" disabled={busy} onClick={() => setOpen(false)}><X size={20} /></button></header>
         <div className="task-backlog-toolbar">
@@ -162,6 +164,6 @@ export function TaskBacklog({ onViewDate, selected, setSelected, businessToday, 
         </div>
         <footer><button type="button" onClick={() => viewDate(businessToday)} disabled={busy}>查看今日</button><button className="task-backlog-primary" type="button" disabled={busy || loading || !selected.size} onClick={() => void sync()}>{busy ? "结转中…" : `结转至今日（${selected.size}）`}</button></footer>
       </section>
-    </div>}
+    </div>, document.body)}
   </>;
 }

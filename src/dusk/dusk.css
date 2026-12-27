@@ -577,7 +577,7 @@ html:not([data-surface]) body .auth-page {
 .app-frame .lane-task:hover {
   transform: translateY(-2px);
   border-color: #ffffff26;
-  background: #212126;
+  background-color: #212126;
   box-shadow: 0 6px 16px #0002;
 }
 .app-frame .lane-task__state {
@@ -703,6 +703,7 @@ html .app-frame [class*="tp-ai-usage-layer"] {
 }
 html[data-motion="off"] :is(.dusk-nav, .dusk-dialog, .app-frame, .dusk-toggles) *,
 html[data-motion="off"] .dusk-dialog,
+html[data-motion="off"] .task-backlog-panel,
 html[data-motion="off"] .dusk-switch i:before {
   animation-duration: 0.001ms !important;
   animation-delay: 0s !important;
@@ -710,6 +711,7 @@ html[data-motion="off"] .dusk-switch i:before {
 }
 @media (prefers-reduced-motion: reduce) {
   .dusk-nav *,
+  .dusk-toggles *,
   .dusk-dialog *,
   .dusk-dialog,
   .dusk-switch i:before,
@@ -954,6 +956,7 @@ html[data-photo] .dusk-nav:before {
   box-shadow: inset -1px 0 #ffffff16;
 }
 .dusk-searchbar {
+  padding-top: 24px;
   padding-inline: 6.7%;
 }
 .dusk-searchbar button {
@@ -1058,6 +1061,17 @@ html[data-photo] .dusk-nav:before {
   transform: translateY(calc(var(--row) * var(--active)));
   transition: transform 0.5s var(--out);
 }
+.dusk-button-glow {
+  display: block;
+  pointer-events: none;
+  -webkit-app-region: no-drag;
+  user-select: none;
+  z-index: 180;
+  transform-origin: top left;
+  transition: opacity 120ms;
+  background: linear-gradient(115deg, #ffffff19, #ffffff0c);
+  box-shadow: inset 0 0 0 1px #ffffff0c;
+}
 .dusk-glow {
   background: #ffffff14;
   transform: translateY(calc(var(--hover) * var(--row)));
@@ -1070,20 +1084,15 @@ html {
   --rail-gap: clamp(10px, 2.57vh, 24px);
   --rail-start: clamp(14px, 3.15vh, 30px);
 }
-.dusk-toggle-gap {
-  height: calc(var(--rail-button) * 2 + var(--rail-gap) + var(--rail-start));
-  flex-shrink: 0;
-}
+/* Fixed relative to the window, clear of the macOS traffic lights and the search field. */
 .dusk-toggles {
   position: fixed;
-  top: calc(var(--head) + var(--rail-start));
-  left: 0;
-  width: var(--rail);
+  top: 2px;
+  left: 90px;
   display: flex;
-  flex-direction: column;
   align-items: center;
-  gap: var(--rail-gap);
-  z-index: 8;
+  gap: 2px;
+  z-index: 69;
 }
 .dusk-toggles button,
 .dusk-strip button {
@@ -1097,7 +1106,7 @@ html {
 .dusk-strip button {
   margin-top: var(--rail-gap);
 }
-.dusk-toggles button[aria-pressed="false"],
+.dusk-toggles button[aria-pressed="true"],
 .dusk-toggles button:hover,
 .dusk-strip button:hover,
 .dusk-dialog button:hover {
@@ -1113,31 +1122,23 @@ html {
 .dusk-strip .dusk-gear {
   margin-top: auto;
 }
-.dusk-toggles[data-rail="false"] {
-  flex-direction: row;
-  left: 15px;
-  top: auto;
-  bottom: 16px;
-  width: auto;
-  gap: 3px;
-  background: #212129e6;
-  padding: 2px;
-  border-radius: 12px;
-  box-shadow: 0 4px 18px #0002;
+.dusk-toggles button {
+  width: 32px;
+  height: 26px;
+  border-radius: 7px;
+  color: #ffffffb8;
+  background: #18181f59;
 }
-.dusk-toggles[data-rail="false"] button {
-  height: 34px;
-  width: 36px;
-  border-radius: 10px;
+.dusk-toggles button:hover {
+  background: #ffffff38;
 }
-.dusk-toggles[data-rail="false"] svg {
-  width: 17px;
+.dusk-toggles svg {
+  width: 16px;
+  height: 16px;
+  stroke-width: 1.8;
 }
-.dusk-toggles[data-rail="false"][data-menu="false"] {
-  top: 3px;
-  bottom: auto;
-  left: 84px;
-  z-index: 80;
+.dusk-strip .dusk-mark + button:not(.dusk-gear) {
+  margin-top: var(--rail-start);
 }
 .dusk-bell em {
   position: absolute;
@@ -1211,7 +1212,7 @@ html[data-app-view]
 #dusk-header .new:hover {
   background: #ffffff22;
 }
-.dusk-overview button:not(:where(.task-backlog-overlay button)) {
+.dusk-overview button {
   display: flex;
   background: transparent;
   border: 0;
@@ -1268,14 +1269,14 @@ html[data-app-view]
 }
 .dusk-overview .dusk-date,
 .dusk-date > div,
-.dusk-filter {
+.dusk-board-tools {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
 }
 .dusk-overview .dusk-date button,
-.dusk-filter button,
+.dusk-board-tools button,
 .dusk-overview .dusk-empty {
   border: 0;
   background: #1a1a1d;
@@ -1290,7 +1291,7 @@ html[data-app-view]
   gap: 8px;
 }
 .dusk-overview .dusk-date button:hover,
-.dusk-filter button:hover,
+.dusk-board-tools button:hover,
 .dusk-overview .dusk-empty:hover {
   background: #27272b;
   color: white;
@@ -1325,8 +1326,7 @@ html[data-app-view]
 .dusk-week [data-has="true"] {
   background: #92bfff;
 }
-.dusk-overview .dusk-week button[aria-current],
-.dusk-filter button[aria-pressed="true"] {
+.dusk-overview .dusk-week button[aria-current] {
   background: var(--text);
   color: #15151c;
 }
@@ -1402,8 +1402,10 @@ html[data-app-view]
   -webkit-font-smoothing: antialiased;
   font-family: Geist, "PingFang SC", sans-serif;
 }
-html[data-app-view] body .app-frame:has(.dusk-nav[data-rail="false"][data-menu="false"]) > .app-content {
-  padding-top: 42px;
+/* With no menu the scrollable page would sit under the window controls. */
+html[data-app-view] body .app-frame:has(.dusk-nav[data-menu="false"]) > .app-content {
+  margin-top: 30px;
+  height: calc(100% - 30px);
 }
 .app-frame[data-panel="home"] .member-page {
   padding: clamp(30px, 5vh, 46px) var(--gap) 44px;
@@ -1458,31 +1460,27 @@ html[data-app-view] body .app-frame:has(.dusk-nav[data-rail="false"][data-menu="
   max-height: 340px;
   overflow: auto;
 }
-.dusk-filter {
-  justify-content: flex-start;
-  gap: 6px;
-  flex-wrap: wrap;
+.dusk-board-tools {
+  justify-content: flex-end;
+  gap: 10px;
 }
-.dusk-filter > span {
-  margin-left: auto;
+.dusk-board-tools > span {
+  margin-right: auto;
   font-size: 13px;
   color: var(--sub);
 }
-.dusk-filter .task-backlog-entry {
+.dusk-board-tools .task-backlog-entry {
   margin: 0 0 0 6px;
 }
-.dusk-filter .task-backlog-entry > button {
+.dusk-board-tools .task-backlog-entry > button {
   padding: 0 12px;
   gap: 5px;
   font-weight: 400;
 }
-.dusk-filter .task-backlog-entry b {
+.dusk-board-tools .task-backlog-entry b {
   background: #ffffff0f;
   color: var(--text);
   font-weight: 500;
-}
-.app-frame .status-lanes:has(> .status-lane:only-child) {
-  grid-template-columns: minmax(0, 1fr);
 }
 .app-frame .status-lane > header {
   justify-content: flex-start;
@@ -1521,7 +1519,14 @@ html[data-app-view] body .app-frame:has(.dusk-nav[data-rail="false"][data-menu="
   overflow-wrap: anywhere;
 }
 .app-frame .lane-task__copy small {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  line-height: 1.48;
   font-size: 13px;
+  color: #b3b3bc;
 }
 .app-frame .lane-task__meta {
   grid-column: 1;
@@ -1556,13 +1561,10 @@ html[data-app-view] body .app-frame:has(.dusk-nav[data-rail="false"][data-menu="
   aspect-ratio: auto;
 }
 @media (max-width: 1020px) {
-  .app-frame .lane-task {
-    padding: 12px 10px;
-  }
   .app-frame .lane-task__actions {
     flex-direction: column;
   }
-  .dusk-filter button {
+  .dusk-board-tools button {
     padding-inline: 10px;
   }
 }
@@ -1743,9 +1745,6 @@ html[data-app-view] body .app-frame:has(.dusk-nav[data-rail="false"][data-menu="
   margin: auto 7% clamp(22px, 4.4vh, 44px);
   flex: none;
 }
-.dusk-nav[data-rail="false"] #dusk-tasks:not(:empty) {
-  margin-bottom: 64px;
-}
 .dusk-hours {
   padding: 8px 14px;
   border: 1px solid #ffffff18;
@@ -1864,11 +1863,61 @@ html[data-app-view] body .app-frame:has(.dusk-nav[data-rail="false"][data-menu="
   width: auto;
   font-size: 15px;
 }
+.lane-task--priority-p0 {
+  --priority: #ff837e;
+}
+.lane-task--priority-p1 {
+  --priority: #ffad68;
+}
+.lane-task--priority-p2 {
+  --priority: #eed272;
+}
+.lane-task--priority-p3 {
+  --priority: #85baff;
+}
+.lane-task--priority-p4 {
+  --priority: #bba4eb;
+}
 .app-frame .lane-task {
+  position: relative;
   min-height: 115px;
   border: var(--hair);
-  background: var(--layer);
-  padding: 14px;
+  background-color: var(--layer);
+  background-image: linear-gradient(
+    115deg,
+    color-mix(in srgb, var(--priority) 6%, transparent),
+    transparent 75%
+  );
+  padding: 14px 13px 13px 16px;
+}
+.app-frame .lane-task::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 16px;
+  width: 3px;
+  height: 22px;
+  border-radius: 0 4px 4px 0;
+  background: var(--priority);
+  pointer-events: none;
+}
+.app-frame .lane-task__meta .priority-badge {
+  background: color-mix(in srgb, var(--priority) 13%, transparent);
+  color: var(--priority);
+  font-weight: 600;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.app-frame .lane-task--done::before {
+  opacity: 0.65;
+}
+@media (max-width: 1020px) {
+  .app-frame .lane-task {
+    padding: 12px 9px 12px 13px;
+  }
+  .app-frame .lane-task__meta :is(.priority-badge, .assignment-badge) {
+    padding-inline: 5px;
+  }
 }
 .app-frame .lane-task--done .lane-task__state {
   background: none;
@@ -1890,22 +1939,36 @@ html[data-app-view] body .app-frame:has(.dusk-nav[data-rail="false"][data-menu="
     opacity: 1;
   }
 }
-.app-frame .task-backlog-panel {
+.app-frame:is([data-panel="home"], [data-panel="overview"]) > .app-content {
+  scrollbar-gutter: stable;
+}
+body:has(> .task-backlog-overlay) .app-frame > .app-content {
+  overflow: hidden;
+}
+body > .task-backlog-overlay {
+  background: #08090c80;
+  overscroll-behavior: none;
+}
+body > .task-backlog-overlay .task-backlog-panel {
+  min-height: min(445px, 85dvh);
   border: var(--hair);
   border-radius: 21px;
   box-shadow: var(--shadow);
   background: #1a1a1e;
 }
-.app-frame .task-backlog-panel button {
+body > .task-backlog-overlay .task-backlog-list {
+  flex: 1 1 auto;
+}
+body > .task-backlog-overlay .task-backlog-panel button {
   border: var(--hair);
   box-shadow: none;
   border-radius: 11px;
 }
-.app-frame .task-backlog-panel .task-backlog-primary {
+body > .task-backlog-overlay .task-backlog-panel .task-backlog-primary {
   background: #eeeef0;
   color: #1e1e22;
 }
-.app-frame .task-backlog-panel input {
+body > .task-backlog-overlay .task-backlog-panel input {
   accent-color: #95bcf8;
 }
 .app-frame .tp-ai-account__trigger > svg:first-child {
