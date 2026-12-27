@@ -154,6 +154,22 @@ describe("LORA dashboard fixed fixture", () => {
     expect(markup).not.toContain(">0<");
   });
 
+  it("separates missing, measured zero and not-yet-sampled Shanghai hours", () => {
+    const markup = render({
+      ...fixture,
+      transactions: {
+        ...fixture.transactions,
+        hourly: [{ hour: "09", count: "0" }, { hour: "10", count: "32+" }, { hour: "11", count: "0" }],
+      },
+    });
+    expect(markup).toContain("08:00 · 缺测");
+    expect(markup).toContain("09:00 · 0");
+    expect(markup).toContain("10:00 · 32+");
+    expect(markup).toContain("11:00 · 未到");
+    expect(markup).not.toContain("11:00 · 0");
+    expect(markup.match(/class="dots-hour"/g)).toHaveLength(48);
+  });
+
   it("renders a fully sampled day with zero new nodes", () => {
     const data = { ...fixture, nodes: { ...fixture.nodes, todayCount: "0", hourly: Array.from({ length: 24 }, (_, hour) => ({ hour: String(hour).padStart(2, "0"), count: "0" })) } };
     expect(() => render(data)).not.toThrow();

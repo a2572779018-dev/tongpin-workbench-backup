@@ -1,3 +1,4 @@
+import { HourlyDots } from "../dusk/HourlyDots";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowsClockwise, Circle, Cube } from "@phosphor-icons/react";
 import { useAuth } from "../auth/AuthContext";
@@ -16,7 +17,6 @@ import {
   displayLoraValue,
   statusLabel,
   type LoraDashboardData,
-  type LoraHourlyPoint,
   type LoraLargeTransferRow,
   type LoraSwapRow,
 } from "../lib/loraDashboardData";
@@ -87,74 +87,6 @@ export function dashboardFromRefresh(payload: unknown): LoraDashboardData | null
   return readLoraDashboardSnapshot(payload)?.data ?? null;
 }
 
-function normalizeHourly(points: LoraHourlyPoint[]): LoraHourlyPoint[] {
-  const byHour = new Map(points.map((point) => [point.hour.slice(0, 2), point]));
-  return Array.from({ length: 24 }, (_, hour) => {
-    const key = String(hour).padStart(2, "0");
-    return byHour.get(key) ?? { hour: key, count: null };
-  });
-}
-
-function HourlyBars({ points }: { points: LoraHourlyPoint[] }) {
-  const normalized = normalizeHourly(points);
-  const values = normalized.map((point) => chartCount(point.count));
-  const maximum = Math.max(1, ...values);
-  const hasData = normalized.some((point) => point.count !== null);
-  return (
-    <div className="lora-hourly-bars" aria-label="每小时交易趋势">
-      {normalized.map((point, index) => (
-        <span
-          key={point.hour}
-          className={point.count === null ? "is-missing" : ""}
-          style={{
-            height: hasData ? `${Math.max(3, (values[index] / maximum) * 100)}%` : "3%",
-          }}
-          title={`${point.hour}:00 ${point.count ?? "—"}`}
-        />
-      ))}
-    </div>
-  );
-}
-
-function HourlyLine({ points }: { points: LoraHourlyPoint[] }) {
-  const normalized = normalizeHourly(points);
-  const values = normalized.map((point) => chartCount(point.count));
-  const peakValue = Math.max(...values);
-  const maximum = Math.max(1, peakValue);
-  const hasData = normalized.some((point) => point.count !== null);
-  const line = normalized
-    .map((point, index) => {
-      const x = (index / 23) * 100;
-      const y = 35 - (values[index] / maximum) * 30;
-      return `${x.toFixed(2)},${y.toFixed(2)}`;
-    })
-    .join(" ");
-  // The scale floor is not a measured peak: a valid all-zero day has no 1.
-  const peakIndex = Math.max(0, normalized.findIndex((point, index) => point.count !== null && values[index] === peakValue));
-  const peakX = (peakIndex / 23) * 100;
-  const peakY = 35 - (values[peakIndex] / maximum) * 30;
-  return (
-    <div
-      className="lora-hourly-line"
-      aria-label={hasData
-        ? `每小时新增节点趋势，峰值 ${normalized[peakIndex].hour} 时 ${normalized[peakIndex].count ?? "—"}`
-        : "每小时新增节点趋势，数据采集中"}
-    >
-      <svg viewBox="0 0 100 40" preserveAspectRatio="none" aria-hidden="true">
-        <path d="M0 5H100M0 15H100M0 25H100M0 35H100" />
-        {hasData && (
-          <>
-            <polygon className="lora-line-area" points={`${line} 100,35 0,35`} />
-            <polyline points={line} />
-            <circle className="lora-line-point" cx={peakX} cy={peakY} r="1.1" />
-          </>
-        )}
-      </svg>
-      {!hasData && <span>采集中</span>}
-    </div>
-  );
-}
-
 function ComparisonBars({ today, yesterday }: { today: string | null; yesterday: string | null }) {
   const todayValue = chartCount(today);
   const yesterdayValue = chartCount(yesterday);
@@ -163,12 +95,12 @@ function ComparisonBars({ today, yesterday }: { today: string | null; yesterday:
     <div className="lora-comparison-bars" aria-label="今日与昨日交易量对比">
       <div>
         <b>{today ?? "—"}</b>
-        <i style={{ height: `${(todayValue / maximum) * 100}%` }} />
+        <i style={{ "--share": `${(todayValue / maximum) * 100}%`, height: "var(--share)" } as React.CSSProperties} />
         <span>今日</span>
       </div>
       <div>
         <b>{yesterday ?? "—"}</b>
-        <i style={{ height: `${(yesterdayValue / maximum) * 100}%` }} />
+        <i style={{ "--share": `${(yesterdayValue / maximum) * 100}%`, height: "var(--share)" } as React.CSSProperties} />
         <span>昨日</span>
       </div>
     </div>
@@ -285,8 +217,7 @@ export function LoraChainDashboardView({
     data?.price.status === "ready" || data?.price.status === "stale"
       ? data.price.priceUsdt
       : null;
-  const transactionHourly = data?.transactions.hourly ?? [];
-  const nodeHourly = data?.nodes.hourly ?? [];
+  const asOf = data?.dataUpdatedAt ?? data?.lastSuccessfulSyncAt ?? data?.generatedAt;
   const transfers = data?.largeTransfers.top5?.length
     ? data.largeTransfers.top5
     : (data?.largeTransfers.rows ?? []);
@@ -378,15 +309,18 @@ export function LoraChainDashboardView({
             <h2>每小时交易趋势</h2>
             <span>原生转账 {displayLoraValue(data?.transactions.nativeTransfers, "采集中")}</span>
           </header>
-          <HourlyBars points={transactionHourly} />
-          <footer><span>00</span><span>08</span><span>16</span><span>23</span></footer>
+          <HourlyDots key={data?.reportDate} title="每小时交易趋势"
+            points={data?.transactions.hourly ?? []} total={data?.transactions.todayTotal ?? null}
+            date={data?.reportDate} asOf={asOf} />
         </article>
         <article className="lora-dashboard-card">
           <header>
             <h2>每小时新增节点趋势</h2>
             <span>销毁 {displayLoraValue(data?.nodes.todayNodeBurnLrb, "采集中")} LRB</span>
           </header>
-          <HourlyLine points={nodeHourly} />
+          <HourlyDots key={data?.reportDate} title="每小时新增节点趋势"
+            points={data?.nodes.hourly ?? []} total={data?.nodes.todayCount ?? null}
+            date={data?.reportDate} asOf={asOf} />
           <div className="lora-node-facts">
             <span>其他销毁 {displayLoraValue(data?.nodes.todayOtherBurnLrb, "—")}</span>
             <span>累计销毁 {displayLoraValue(data?.nodes.cumulativeBurnLrb, "—")}</span>

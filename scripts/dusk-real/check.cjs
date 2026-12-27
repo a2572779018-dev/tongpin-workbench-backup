@@ -15,6 +15,22 @@ const wait = (n) => new Promise((r) => setTimeout(r, n));
 function fixture(role, dashboard) {
   console.error = (...a) =>
     console.warn("ERR", ...a.map((e) => (e instanceof Error ? e.message : String(e))));
+  if (role === "boss") {
+    // Exercise full hourly series only inside this offline BrowserWindow.
+    const sample = [
+      8, 11, 12, 9, 6, 5, 13, 16, 21, 28, 20, 17, 10, 18, 22, 29, 23, 18, 11, 14, 19, 22, 24, 0,
+    ];
+    dashboard.dataUpdatedAt =
+      dashboard.generatedAt =
+      dashboard.lastSuccessfulSyncAt =
+        "2026-08-14T14:43:00.000Z";
+    const hourly = (values) => values.map((n, i) => ({ hour: String(i).padStart(2, "0"), count: String(n) }));
+    dashboard.transactions.hourly = hourly(sample);
+    dashboard.transactions.todayTotal = String(sample.reduce((a, b) => a + b, 0));
+    const nodes = [0, 0, 1, 0, 1, 0, 1, 2, 1, 2, 3, 4, 0, 1, 5, 3, 4, 3, 2, 1, 4, 5, 2, 0];
+    dashboard.nodes.hourly = hourly(nodes);
+    dashboard.nodes.todayCount = String(nodes.reduce((a, b) => a + b, 0));
+  }
   const now = new Date(),
     iso = now.toISOString(),
     date = new Date(+now - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
@@ -80,7 +96,15 @@ function fixture(role, dashboard) {
       save: async (p) => ({ revision: p.revision + 1 }),
     },
     session: {
-      load: async () => (role === "member" && !sessionStorage.signedIn ? null : JSON.stringify(login)),
+      load: async () => {
+        if (role === "member" && !sessionStorage.signedIn) {
+          await new Promise((resolve) => {
+            window.restoreFixture = resolve;
+          });
+          return null;
+        }
+        return JSON.stringify(login);
+      },
       save: yes,
       clear: yes,
     },
@@ -288,6 +312,17 @@ function fixture(role, dashboard) {
     const u = new URL(input.url || String(input), location.href),
       k = u.pathname.replace(/^\/api/, "");
     window.offlineCalls.push(k);
+    if (init?.method === "PATCH" && k.startsWith("/tasks/")) {
+      const task = tasks.find((t) => k === "/tasks/" + t.id);
+      if (task) {
+        if (window.rejectMove) {
+          window.rejectMove = false;
+          return Response.json({ error: { message: "任务已更新" } }, { status: 409 });
+        }
+        Object.assign(task, JSON.parse(init.body));
+        return Response.json({ task });
+      }
+    }
     if (window.pauseRoute === k) {
       window.pauseRoute = null;
       await new Promise((resolve) => {
@@ -523,6 +558,9 @@ async function run(role, views) {
   try {
     await w.loadFile(file);
     if (role === "member") {
+      await find(".dusk-boot .mark");
+      await shot("boot");
+      await js("window.restoreFixture()");
       await find(".auth-page input[type=email]");
       await wc.capturePage();
       await shot("login");
@@ -568,6 +606,84 @@ async function run(role, views) {
       await wait(550);
       await checkRows();
       await shot("wide-board");
+      await click(".focus-start");
+      await until("document.querySelector('.focus-start').ariaLabel.includes('24:')");
+      await click(".focus-start");
+      const paused = await js("document.querySelector('.focus-start').ariaLabel");
+      assert(paused.includes("继续"));
+      await click(".focus-start");
+      await find(".focus-widget[data-running=true]");
+      await click(".dusk-step");
+      await find(".past-sync-bar");
+      await until("!document.querySelector('.focus-start')");
+      await click(".dusk-step:last-of-type");
+      await find(".focus-widget[data-running=true]");
+      await click(".focus-reset");
+      await find('.focus-start[aria-label$="25:00"]');
+      await click(".compact-calendar__trigger");
+      await find(".pick-track");
+      await shot("week");
+      const pick = await js("document.querySelector('.pick-track [aria-current]').dataset.day");
+      await js(
+        "document.querySelector('.pick-track [aria-current]').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowLeft',bubbles:true}))",
+      );
+      await find(".lane-task .past-task-check");
+      assert.notEqual(await js("document.querySelector('.pick-track [aria-current]').dataset.day"), pick);
+      await click(".pick-modes button:last-child");
+      await until("document.querySelectorAll('.pick-track button').length===42");
+      await click(".pick-nav button:first-child");
+      assert(await js("!document.querySelector('.focus-widget')"));
+      await shot("month");
+      await click(".pick-nav button:nth-child(2)");
+      await find(".focus-start");
+      await click(".compact-calendar__trigger");
+      await click(".pick-footer button");
+      await find(".dusk-compose");
+      assert.equal(await js("document.querySelector('.dusk-compose input[type=date]').value"), pick);
+      await escape();
+      assert.equal(await js("document.querySelectorAll('.focus-widget').length"), 1);
+      await find(".lane-task[data-task-id='task-0']");
+      await js(`void (window.fireTask=(event,selector)=>{
+         if(event==="dragstart")window.dragData=new DataTransfer();
+         document.querySelector(selector).dispatchEvent(new DragEvent(event,{bubbles:true,cancelable:true,dataTransfer:window.dragData}));
+      })`);
+      const fromCard = '.lane-task[data-task-id="task-0"]',
+        dest = '.status-lane[data-status="todo"]';
+      const drag = async (event, selector) => {
+        await js("fireTask(" + JSON.stringify(event) + "," + JSON.stringify(selector) + ")");
+        await wait(65);
+      };
+      const writeCount = () => js("window.offlineCalls.filter(x=>x==='/tasks/task-0').length");
+      await drag("dragstart", fromCard);
+      await drag("dragover", dest);
+      await find(".task-slot");
+      assert(await js("document.getAnimations().some(a=>a.id==='lane-slide')"));
+      await shot("drag");
+      const expected = await js("document.querySelector('.task-slot').offsetTop");
+      await drag("dragend", fromCard);
+      await until("!document.querySelector('.task-slot,.is-vacated')");
+      await drag("drop", dest);
+      assert.equal(await writeCount(), 0);
+      await drag("dragstart", fromCard);
+      await drag("dragover", dest);
+      await drag("drop", dest);
+      await find(dest + " " + fromCard);
+      assert.equal(await js("document.querySelector('" + dest + " " + fromCard + "').offsetTop"), expected);
+      assert.equal(await writeCount(), 1);
+      await drag("dragstart", fromCard);
+      await drag("dragover", ".status-lane[data-status=doing]");
+      await drag("drop", ".status-lane[data-status=doing]");
+      await find(".status-lane[data-status=doing] " + fromCard);
+      assert.equal(await writeCount(), 2);
+      await js("window.rejectMove=true");
+      await drag("dragstart", fromCard);
+      await drag("dragover", ".status-lane[data-status=done]");
+      await drag("drop", ".status-lane[data-status=done]");
+      await find(".status-lane[data-status=doing] " + fromCard);
+      assert.equal(await writeCount(), 3);
+      await wait(360);
+      await checkRows();
+      console.log("PASS timer, week/month, drag cancel/drop/restore/rollback");
       const resumeWide = await holdRequest("/tasks", ".dusk-step", ".lane-task-skeleton", "wide-loading");
       await checkRows(".lane-task-skeleton");
       await resumeWide();
@@ -727,6 +843,11 @@ async function run(role, views) {
       await click(".compact-calendar__trigger");
       await find(".compact-calendar__popover");
       await shot("small-date");
+      await click(".pick-modes button:last-child");
+      await shot("small-month");
+      assert(
+        await js("document.querySelector('.pick-footer').getBoundingClientRect().bottom <= innerHeight"),
+      );
       await click(".compact-calendar__trigger");
       await click(".dusk-step");
       await find(".lane-task .past-task-check");
@@ -751,6 +872,45 @@ async function run(role, views) {
         await click("dialog .dusk-positive");
       await find(selectors[name]);
       await shot(name);
+      if (name === "lora-chain") {
+        await until("document.querySelectorAll('.dots-hour').length===48");
+        assert.equal(await js("document.querySelectorAll('.dots-hour[data-kind=future]').length"), 2);
+        assert.equal(await js("document.querySelectorAll('.lora-data-table').length"), 2);
+        await js("document.querySelector('.lora-chart-grid').scrollIntoView({block:'center'})");
+        await wait(410);
+        await shot("dot-charts");
+        const r = await js("document.querySelector('.dots-plot').getBoundingClientRect().toJSON()");
+        const send = (type, i) =>
+          wc.sendInputEvent({
+            type,
+            x: Math.round(r.left + (r.width * (i + 0.5)) / 24),
+            y: Math.round(r.top + r.height * 0.6),
+            button: "left",
+            clickCount: 1,
+            modifiers: type === "mouseMove" ? ["leftButton"] : [],
+          });
+        send("mouseDown", 3);
+        await wait(65);
+        send("mouseMove", 8);
+        await wait(90);
+        await until("document.querySelectorAll('.dots-hour[data-lit=true]').length===6");
+        await shot("dot-select");
+        send("mouseUp", 8);
+        await find(".hourly-dots[data-zoom=true]");
+        await wait(500);
+        assert.equal(await js("document.querySelector('.dots-summary strong').textContent"), "70");
+        await shot("dot-zoom");
+        await click(".dots-summary button");
+        await until("!document.querySelector('.hourly-dots[data-zoom=true]')");
+        await wait(560);
+        await click(".dots-hour[data-hour='8']");
+        await find(".hourly-dots[data-zoom=true]");
+        await click(".dots-summary button");
+        await js("document.querySelector('.lora-table-grid').scrollIntoView({block:'start'})");
+        await shot("dot-tables");
+        await js("document.querySelector('.app-content').scrollTop=0");
+        console.log("PASS hourly chart span, sum, zoom, reset, tables");
+      }
       if (name === "home") await checkRows();
       if (name === "boss") {
         assert.equal(await js("document.querySelectorAll('.member-ledger').length"), 3);

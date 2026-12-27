@@ -1,3 +1,6 @@
+import { DatePicker } from "../dusk/DatePicker";
+import { FocusTimer } from "../dusk/FocusTimer";
+import { liftCard, useLaneMotion } from "../dusk/taskMotion";
 import { DuskContext, Sheet } from "../dusk/DuskNav";
 import { DuskTasks } from "../dusk/Workspace";
 import { useContext, useLayoutEffect } from "react";
@@ -17,8 +20,6 @@ import {
   CalendarDays,
   Check,
   ChevronDown,
-  ChevronLeft,
-  ChevronRight,
   Circle,
   Clock3,
   Flag,
@@ -33,7 +34,6 @@ import { useAuth } from "../auth/AuthContext";
 import { useNoticeCenter } from "../components/NoticeCenter";
 import {
   addDays,
-  fromDateKey,
   formatDateLabel,
   formatFullDate,
   getWeek,
@@ -538,6 +538,12 @@ export function MemberHome({ layout }: { layout: HomeLayout }) {
 
   const currentDaySources = [...(availability?.sources.values() ?? [])];
   const allDaySelected = currentDaySources.length > 0 && currentDaySources.every(source => selectedSources.has(source.id));
+  function openCreate() {
+    setError("");
+    setCreationDate(selectedDate < businessToday ? businessToday : selectedDate);
+    compose(true);
+  }
+
   const backlog = <TaskBacklog key={session!.user.id} onViewDate={date => {select("home");setSelectedDate(date)}}
         selected={selectedSources} setSelected={setSelectedSources} businessToday={businessToday} submitting={pastSyncBusy} />;
   const pastSyncBar = <PastTaskSyncBar
@@ -575,11 +581,7 @@ export function MemberHome({ layout }: { layout: HomeLayout }) {
         tasks={visibleTasks} ready={!loading && loadedDate.current === selectedDate}
         today={businessToday} user={session!.user} backlog={backlog}
         countdown={session!.user.role === "member" && (usesLaneLayout || panel !== "home") ? <MemberCountdowns /> : null}
-        change={setSelectedDate} create={() => {
-          setError("");
-          setCreationDate(selectedDate < businessToday ? businessToday : selectedDate);
-          compose(true);
-        }} onEdit={setEditingTask} />
+        change={setSelectedDate} create={openCreate} onEdit={setEditingTask} />
       {composing && <Sheet title="新建任务" close={()=>{if(!saving)compose(false)}}>
         <form className="dusk-compose" onSubmit={createTask}>
           <label>任务标题<input required autoFocus autoComplete="off" aria-label="新任务标题" value={title} onChange={event=>setTitle(event.target.value)} maxLength={120} /></label>
@@ -603,6 +605,9 @@ export function MemberHome({ layout }: { layout: HomeLayout }) {
       )}
       {panel !== "home" ? null : usesLaneLayout ? (
         <LaneTaskBoard
+          accountId={accountId}
+          summary={summary}
+          onCreate={openCreate}
           tasks={visibleTasks}
           selectedDate={selectedDate}
           businessToday={businessToday}
@@ -1008,19 +1013,6 @@ const LANE_COLUMNS: {
   { status: "done", label: "已完成", tone: "green" },
 ];
 
-const CALENDAR_WEEKDAYS = ["一", "二", "三", "四", "五", "六", "日"];
-
-function calendarDays(cursor: Date): Date[] {
-  const first = new Date(cursor.getFullYear(), cursor.getMonth(), 1);
-  const mondayOffset = (first.getDay() + 6) % 7;
-  const start = new Date(
-    cursor.getFullYear(),
-    cursor.getMonth(),
-    1 - mondayOffset,
-  );
-  return Array.from({ length: 42 }, (_, index) => addDays(start, index));
-}
-
 function TaskStatusIcon({ status }: { status: TaskStatus }) {
   if (status === "done") return <Check size={16} />;
   if (status === "doing") return <Clock3 size={16} />;
@@ -1241,6 +1233,9 @@ function PastTaskSyncBar({
 }
 
 function LaneTaskBoard({
+  accountId,
+  summary,
+  onCreate,
   tasks,
   selectedDate,
   businessToday,
@@ -1264,6 +1259,9 @@ function LaneTaskBoard({
   onTogglePastSync,
   onSyncPastTasks,
 }: {
+  accountId: string;
+  summary: Record<string, DailySummary>;
+  onCreate: () => void;
   tasks: Task[];
   selectedDate: string;
   businessToday: string;
@@ -1287,32 +1285,24 @@ function LaneTaskBoard({
   onTogglePastSync: (taskId: string) => void;
   onSyncPastTasks: (taskIds?: string[]) => Promise<void>;
 }) {
-  const [calendarOpen, setCalendarOpen] = useState(false);
-  const [calendarCursor, setCalendarCursor] = useState(() =>
-    fromDateKey(selectedDate),
-  );
   const [draggingTaskId, setDraggingTaskId] = useState("");
   const [dragOverStatus, setDragOverStatus] = useState<TaskStatus | null>(null);
   const [movingTaskId, setMovingTaskId] = useState("");
-  const selected = fromDateKey(selectedDate);
-  const monthDays = useMemo(
-    () => calendarDays(calendarCursor),
-    [calendarCursor],
-  );
-  const selectedWeekday = new Intl.DateTimeFormat("zh-CN", {
-    weekday: "long",
-  }).format(selected);
+  const source = tasks.find((task) => task.id === draggingTaskId);
+  const target = source && source.status !== dragOverStatus ? dragOverStatus : null;
+  const boardRef = useLaneMotion(selectedDate, tasks, target, draggingTaskId);
+  const slot = target && source
+    ? sortTasks(tasks.map((task) => task === source ? { ...task, status: target } : task))
+        .filter((task) => task.status === target)
+        .findIndex((task) => task.id === source.id)
+    : -1;
 
-  useEffect(() => {
-    setCalendarCursor(fromDateKey(selectedDate));
-  }, [selectedDate]);
-
-  function moveCalendarMonth(amount: number) {
-    setCalendarCursor(
-      (current) =>
-        new Date(current.getFullYear(), current.getMonth() + amount, 1),
-    );
+  function endDrag() {
+    setDraggingTaskId("");
+    setDragOverStatus(null);
   }
+
+  useEffect(endDrag, [selectedDate]);
 
   async function moveTask(taskId: string, status: TaskStatus) {
     if (!taskId || movingTaskId) return;
@@ -1335,90 +1325,9 @@ function LaneTaskBoard({
           .join(" ")}
       >
         <h1>{selectedDate===businessToday?"今日任务":formatFullDate(selectedDate)}</h1>
-        <div className="compact-calendar">
-          <button className="dusk-step" aria-label="前一天" onClick={()=>onSelectedDateChange(toDateKey(addDays(selected,-1)))}><ChevronLeft size={15}/></button>
-          <button
-            className="compact-calendar__trigger"
-            type="button"
-            aria-expanded={calendarOpen}
-            aria-label="选择任务日期"
-            onClick={() => setCalendarOpen((current) => !current)}
-          >
-            {selectedDate===businessToday?"今天":"选择日期"}
-          </button>
-          <button className="dusk-step" aria-label="后一天" onClick={()=>onSelectedDateChange(toDateKey(addDays(selected,1)))}><ChevronRight size={15}/></button>
-
-          {calendarOpen && (
-            <section
-              className="compact-calendar__popover"
-              aria-label="日期选择"
-            >
-              <header>
-                <button
-                  type="button"
-                  aria-label="上个月"
-                  onClick={() => moveCalendarMonth(-1)}
-                >
-                  <ArrowLeft size={16} />
-                </button>
-                <b>
-                  {calendarCursor.getFullYear()} 年{" "}
-                  {calendarCursor.getMonth() + 1} 月
-                </b>
-                <button
-                  type="button"
-                  aria-label="下个月"
-                  onClick={() => moveCalendarMonth(1)}
-                >
-                  <ArrowRight size={16} />
-                </button>
-              </header>
-              <div className="compact-calendar__weekdays">
-                {CALENDAR_WEEKDAYS.map((weekday) => (
-                  <span key={weekday}>{weekday}</span>
-                ))}
-              </div>
-              <div className="compact-calendar__grid">
-                {monthDays.map((date) => {
-                  const dateKey = toDateKey(date);
-                  return (
-                    <button
-                      key={dateKey}
-                      type="button"
-                      className={[
-                        date.getMonth() !== calendarCursor.getMonth()
-                          ? "is-muted"
-                          : "",
-                        dateKey === selectedDate ? "is-selected" : "",
-                        toDateKey(date) === businessToday ? "is-today" : "",
-                      ]
-                        .filter(Boolean)
-                        .join(" ")}
-                      onClick={() => {
-                        onSelectedDateChange(dateKey);
-                        setCalendarOpen(false);
-                      }}
-                    >
-                      {date.getDate()}
-                    </button>
-                  );
-                })}
-              </div>
-              <button
-                className="compact-calendar__today"
-                type="button"
-                onClick={() => {
-                  onSelectedDateChange(businessToday);
-                  setCalendarCursor(fromDateKey(businessToday));
-                  setCalendarOpen(false);
-                }}
-              >
-                回到今天
-              </button>
-            </section>
-          )}
-        </div>
-
+        {selectedDate === businessToday && <FocusTimer key={accountId} account={accountId} />}
+        <DatePicker key={"dates-" + accountId} value={selectedDate} today={businessToday}
+          change={onSelectedDateChange} summary={summary} create={onCreate} />
       </header>
       <div className="dusk-board-tools">
         {!loading && !listUnavailable && <span>{progress}% 完成</span>}
@@ -1428,11 +1337,10 @@ function LaneTaskBoard({
 
       {error && <div className="inline-error lane-dashboard__error">{error}</div>}
 
-      <div className="status-lanes" data-testid="status-lanes" aria-busy={loading}>
+      <div ref={boardRef} className="status-lanes" data-testid="status-lanes" aria-busy={loading}>
         {LANE_COLUMNS.map((column) => {
           const items = tasks.filter((task) => task.status === column.status);
-          const isDropTarget =
-            Boolean(draggingTaskId) && dragOverStatus === column.status;
+          const isDropTarget = target === column.status;
           return (
             <section
               key={column.status}
@@ -1445,6 +1353,7 @@ function LaneTaskBoard({
                 .join(" ")}
               data-status={column.status}
               onDragOver={(event) => {
+                if (!source || movingTaskId || loading || listUnavailable) return;
                 event.preventDefault();
                 event.dataTransfer.dropEffect = "move";
                 setDragOverStatus(column.status);
@@ -1460,11 +1369,11 @@ function LaneTaskBoard({
               }}
               onDrop={(event) => {
                 event.preventDefault();
-                const taskId =
-                  event.dataTransfer.getData("text/plain") || draggingTaskId;
-                setDraggingTaskId("");
-                setDragOverStatus(null);
-                void moveTask(taskId, column.status);
+                endDrag();
+                if (source && !loading && !listUnavailable && source.status !== column.status &&
+                    event.dataTransfer.getData("text/plain") === source.id) {
+                  void moveTask(source.id, column.status);
+                }
               }}
             >
               <header>
@@ -1475,26 +1384,29 @@ function LaneTaskBoard({
                 <strong>{loading || listUnavailable ? "–" : items.length}</strong>
               </header>
               <div className="status-lane__tasks">
+                {isDropTarget && slot >= 0 && (
+                  <div aria-hidden="true" className="task-slot" style={{ gridRow: slot + 1 }} />
+                )}
                 {loading ? (
                   <>
                     <div className="lane-task-skeleton" aria-hidden="true" />
                     <div className="lane-task-skeleton" aria-hidden="true" />
                   </>
-                ) : listUnavailable ? null : items.length === 0 ? (
+                ) : listUnavailable || (isDropTarget && !items.length) ? null : items.length === 0 ? (
                   <p className="lane-empty">
-                    {isDropTarget ? "松开即可移动到这里" : "暂无任务"}
+                    暂无任务
                   </p>
                 ) : (
                   items.map((task) => (
                     <article
                       key={task.id}
-                      draggable={movingTaskId !== task.id}
+                      draggable={!movingTaskId}
                       data-task-id={task.id}
                       className={[
                         "lane-task",
                         `lane-task--priority-${task.priority}`,
                         `lane-task--${task.status}`,
-                        draggingTaskId === task.id ? "is-dragging" : "",
+                        draggingTaskId === task.id ? (target ? "is-vacated" : "is-dragging") : "",
                         movingTaskId === task.id ? "is-moving" : "",
                         highlightTaskId === task.id ? "is-highlighted" : "",
                       ]
@@ -1504,12 +1416,10 @@ function LaneTaskBoard({
                       onDragStart={(event) => {
                         event.dataTransfer.effectAllowed = "move";
                         event.dataTransfer.setData("text/plain", task.id);
+                        liftCard(event);
                         setDraggingTaskId(task.id);
                       }}
-                      onDragEnd={() => {
-                        setDraggingTaskId("");
-                        setDragOverStatus(null);
-                      }}
+                      onDragEnd={endDrag}
                     >
                       {isPastDate && task.status !== "done" ? (
                         <button

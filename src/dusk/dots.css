@@ -1,0 +1,326 @@
+.app-frame .lora-dashboard-page .lora-chart-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 276px), 1fr));
+}
+.app-frame .lora-dashboard-page .lora-dashboard-card {
+  align-content: start;
+  border-radius: 20px;
+  background: linear-gradient(150deg, #1b1b1f, #17171a 65%);
+}
+.app-frame .lora-dashboard-page .lora-dashboard-card h2 {
+  font-weight: 500;
+  font-size: 16px;
+}
+.app-frame .lora-dashboard-page .lora-dashboard-card > header span {
+  margin: 5px 0 12px;
+  color: #a5a5b0;
+  font-size: 12px;
+  font-weight: 400;
+  padding: 0;
+  background: none;
+  white-space: normal;
+  line-height: 1.5;
+}
+.hourly-dots {
+  font:
+    400 13px Geist,
+    "PingFang SC",
+    sans-serif;
+  color: #efeff2;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
+.dots-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 40px;
+  gap: 6px;
+}
+.dots-summary strong {
+  letter-spacing: -0.8px;
+  font-size: 33px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+  overflow: hidden;
+}
+.dots-summary button {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  border-radius: 18px;
+  padding: 5px 10px;
+  color: #b9d5ff;
+  font-size: 12px;
+  border: none;
+  background: #2a3040;
+  box-shadow: none;
+}
+.dots-summary button:hover {
+  background: #374059;
+}
+.dots-readout {
+  color: #9898a4;
+  font-size: 12px;
+  margin: 3px 0 16px;
+  line-height: 18px;
+  font-variant-numeric: tabular-nums;
+}
+.dots-readout[data-active="true"] {
+  color: #a3caff;
+}
+.dots-plot {
+  position: relative;
+  overflow: clip;
+  user-select: none;
+  touch-action: pan-y;
+  height: 160px;
+  outline: none;
+}
+.hourly-dots .dots-plot .dots-hour {
+  position: absolute;
+  top: 0;
+  height: 100%;
+  border: none;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  background: none;
+  box-shadow: none;
+  border-radius: 0;
+  cursor: zoom-in;
+  outline-offset: -1px;
+  color: inherit;
+  transition:
+    left 0.5s cubic-bezier(0.22, 0.78, 0.2, 1),
+    width 0.5s cubic-bezier(0.22, 0.78, 0.2, 1),
+    color 0.14s;
+}
+.dots-plot:active .dots-hour {
+  cursor: ew-resize;
+}
+.hourly-dots .dots-plot .dots-hour[data-lit="true"] {
+  background: #76acff0a;
+  color: #8fbbff;
+}
+.hourly-dots[data-zoom="true"] .dots-plot .dots-hour {
+  cursor: crosshair;
+  color: #a3caff;
+}
+.hourly-dots[data-zoom="true"] .dots-plot .dots-hour[data-lit="true"] {
+  color: #fff;
+}
+.dots-hour :is(i, em) {
+  position: absolute;
+  left: 50%;
+  translate: -50% -1px;
+  pointer-events: none;
+  border-radius: 50%;
+  width: min(70%, 7.6px);
+  aspect-ratio: 1;
+  background: currentColor;
+  transition:
+    opacity 0.23s,
+    width 0.42s;
+}
+.dots-hour em {
+  bottom: 0;
+  opacity: 0.5;
+  width: 4px;
+}
+.dots-hour[data-kind="zero"] em {
+  border: 1px solid currentColor;
+  background: none;
+}
+.dots-hour[data-kind="missing"] em {
+  border-radius: 0;
+  height: 1px;
+  bottom: 2px;
+}
+.dots-hour[data-kind="future"] em {
+  opacity: 0.13;
+}
+.hourly-dots[data-zoom="true"] .dots-hour i {
+  width: min(70%, 8.3px);
+}
+.dots-axis {
+  position: relative;
+  margin-top: 9px;
+  height: 18px;
+  color: #94949f;
+  font-size: 11px;
+}
+.dots-axis span {
+  position: absolute;
+  translate: -50%;
+  animation: surface-in 0.3s ease-out;
+}
+.app-frame .lora-dashboard-page .lora-node-facts {
+  margin-top: 10px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px 12px;
+  color: #b9b9c1;
+  border-top: var(--hair);
+}
+.app-frame .lora-node-facts span {
+  font:
+    400 11px Geist,
+    "PingFang SC",
+    sans-serif;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.app-frame .lora-dashboard-page .lora-comparison-bars {
+  gap: 20px;
+  padding: 0 14px;
+  height: 261px;
+  border: none;
+}
+.app-frame .lora-comparison-bars > div {
+  grid-template-rows: 42px minmax(0, 1fr) 24px;
+  gap: 9px;
+}
+.app-frame .lora-comparison-bars > div b {
+  font: 500 26px Geist;
+  letter-spacing: -0.4px;
+}
+.app-frame .lora-comparison-bars > div span {
+  color: #aaaab4;
+  font-size: 12px;
+  font-weight: 400;
+}
+.app-frame .lora-comparison-bars > div i {
+  width: min(100%, 80px);
+  min-height: 0;
+  border: 0;
+  box-shadow: none;
+  background: radial-gradient(circle, #a2c8ff 3.45px, transparent 3.8px) left bottom/10px 10px;
+  transition: height 0.4s ease;
+}
+.app-frame .lora-comparison-bars > div:last-child i {
+  background-image: radial-gradient(circle, #9898a3 3.45px, transparent 3.8px);
+}
+.app-frame .lora-dashboard-page .lora-table-grid {
+  grid-template-columns: minmax(0, 1fr);
+}
+.app-frame .lora-table-card .lora-table-scroll {
+  border: var(--hair);
+  border-radius: 13px;
+  scrollbar-width: thin;
+}
+.app-frame .lora-data-table :is(th, td) {
+  padding: 14px 12px;
+  color: #dedee6;
+  border-bottom: var(--hair);
+  font:
+    400 13px Geist,
+    "PingFang SC",
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+.app-frame .lora-data-table th {
+  background: #202025;
+  color: #a8a8b3;
+  font-size: 12px;
+}
+.app-frame .lora-data-table tr:last-child td {
+  border: none;
+}
+.app-frame .lora-data-table tbody tr {
+  transition: background 0.17s;
+}
+.app-frame .lora-data-table td:first-child {
+  color: #adadb7;
+}
+.app-frame .lora-data-table .lora-explorer-link {
+  color: #a5c9ff;
+  text-underline-offset: 3px;
+}
+@container (min-width:580px) and (max-width:853px) {
+  .app-frame .lora-dashboard-page .lora-chart-grid .lora-dashboard-card:last-child {
+    grid-column: 1/-1;
+  }
+  .app-frame .lora-dashboard-page .lora-comparison-bars {
+    height: auto;
+    padding: 0;
+    gap: 8px;
+  }
+  .app-frame .lora-comparison-bars > div {
+    display: flex;
+    gap: 14px;
+    align-items: center;
+  }
+  .app-frame .lora-comparison-bars > div b {
+    width: 87px;
+    font-size: 19px;
+    order: 1;
+  }
+  .app-frame .lora-comparison-bars > div span {
+    order: 0;
+    white-space: nowrap;
+  }
+  .app-frame .lora-comparison-bars > div i {
+    order: 2;
+    justify-self: start;
+    height: 20px !important;
+    width: calc(var(--share) * 0.54);
+    flex-shrink: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hourly-dots *,
+  .lora-comparison-bars i {
+    transition: none !important;
+    animation: none !important;
+  }
+}
+
+.dots-summary strong span {
+  display: inline-block;
+  animation: digits-in 0.39s cubic-bezier(0.24, 0.8, 0.22, 1) backwards;
+}
+@keyframes digits-in {
+  from {
+    transform: translateY(73%);
+    opacity: 0;
+  }
+}
+.app-frame .lora-dashboard-footer {
+  margin-top: 18px;
+  gap: 6px 8px;
+  border: var(--hair);
+  border-radius: 17px;
+  padding: 12px;
+  background: #17171a;
+  color: #b7b7c1;
+  font:
+    400 12px Geist,
+    "PingFang SC",
+    sans-serif;
+}
+.app-frame .lora-dashboard-footer > :is(span, button) {
+  padding: 6px 9px;
+  border: none;
+  min-height: 30px;
+  border-radius: 9px;
+  background: #ffffff05;
+}
+.app-frame .lora-dashboard-footer > button {
+  color: #a5c9ff;
+}
+.app-frame .lora-dashboard-footer > button:hover,
+.app-frame .lora-explorer-link:hover {
+  color: #c4dcff;
+  background: #a5c9ff14;
+}
+.app-frame .lora-dashboard-footer .lora-health-chip.is-ready svg {
+  color: #86d3b4;
+}
+.app-frame .lora-dashboard-footer :is(.is-stale, .is-unavailable, .is-config-error, .lora-dashboard-error) {
+  color: #ff9793;
+}
+.app-frame .lora-dashboard-footer .lora-dashboard-error {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}

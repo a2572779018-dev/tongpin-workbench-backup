@@ -1,0 +1,498 @@
+.dusk-boot {
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 26px;
+  position: fixed;
+  inset: 0;
+  isolation: isolate;
+  overflow: hidden;
+  background: #0e0e11;
+  color: #f6f5f3;
+}
+.dusk-boot::before {
+  content: "";
+  position: absolute;
+  width: 680px;
+  height: 480px;
+  z-index: -1;
+  background:
+    radial-gradient(ellipse at 40% 44%, #c8957340, transparent 45%),
+    radial-gradient(ellipse at 60% 55%, #8076c344, transparent 53%);
+  filter: blur(32px);
+  animation: dusk-breathe 4s ease-in-out alternate infinite;
+}
+.boot-sign {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  font-size: 30px;
+  letter-spacing: 1.5px;
+  animation: surface-in 0.38s var(--spring) both;
+}
+.boot-sign .mark {
+  width: 52px;
+  height: 52px;
+  filter: drop-shadow(0 5px 12px #100d1466);
+}
+.boot-beam {
+  width: 128px;
+  height: 2px;
+  background: #ffffff14;
+  border-radius: 4px;
+  overflow: hidden;
+}
+.boot-beam::after {
+  content: "";
+  display: block;
+  width: 64%;
+  height: 100%;
+  background: linear-gradient(90deg, transparent, #f2c5a6, #b8bafb, transparent);
+  animation: beam 1.45s ease-in-out infinite;
+}
+@keyframes beam {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(162%);
+  }
+}
+@keyframes dusk-breathe {
+  to {
+    transform: scale(1.15) rotate(-12deg);
+    opacity: 0.74;
+  }
+}
+@keyframes surface-in {
+  from {
+    opacity: 0;
+    transform: translateY(5px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.app-frame .lane-dashboard__summary {
+  min-height: 48px;
+  container-type: inline-size;
+}
+.app-frame .lane-dashboard__summary .focus-widget {
+  position: absolute;
+  left: 50%;
+  translate: -50% 0;
+  display: flex;
+  align-items: center;
+  border: 1px solid #ffffff0e;
+  border-radius: 16px;
+  background: linear-gradient(#1d1d21, #18181b);
+  box-shadow:
+    inset 0 1px #ffffff07,
+    0 3px 12px #0001;
+  color: #eeeef1;
+}
+.focus-widget button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 46px;
+  border: 0;
+  background: none;
+  color: inherit;
+  border-radius: 14px;
+  box-shadow: none;
+}
+.focus-widget .focus-start {
+  gap: 11px;
+  padding: 0 12px;
+}
+.focus-start svg:last-child,
+.focus-reset svg {
+  color: #96979f;
+}
+.focus-widget button:hover svg:last-child {
+  color: #ffc096;
+}
+.focus-widget .focus-reset {
+  width: 26px;
+  padding: 0 9px 0 0;
+}
+.focus-widget[data-running="true"] .focus-glass {
+  animation: flip-glass 0.55s cubic-bezier(0.34, 1.3, 0.55, 1);
+}
+.focus-widget .focus-grain {
+  animation: fall-grain 0.84s linear infinite;
+}
+.focus-widget[data-finished="true"] {
+  color: #ffbd98;
+}
+.focus-widget span {
+  position: absolute;
+  left: 50%;
+  top: 100%;
+  translate: -50% 3px;
+  font-size: 11px;
+  white-space: nowrap;
+}
+@keyframes flip-glass {
+  from {
+    transform: rotate(-180deg);
+  }
+}
+@keyframes fall-grain {
+  0% {
+    opacity: 0;
+  }
+  12%,
+  80% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(11px);
+  }
+}
+@container (max-width:560px) {
+  .app-frame .lane-dashboard__summary h1 {
+    font-size: 22px;
+  }
+  .app-frame .compact-calendar {
+    gap: 3px;
+  }
+  .app-frame .compact-calendar :is(.dusk-step, .compact-calendar__trigger) {
+    padding: 0 7px;
+  }
+  .focus-widget .focus-start {
+    gap: 6px;
+    padding: 0 7px;
+  }
+  .focus-widget .focus-start svg:nth-child(2) {
+    width: 65px;
+  }
+}
+@container (max-width:390px) {
+  .app-frame .lane-dashboard__summary .focus-widget {
+    position: static;
+    translate: none;
+  }
+  .focus-widget .focus-start svg:last-child {
+    display: none;
+  }
+  .app-frame .lane-dashboard__summary h1 {
+    font-size: 18px;
+  }
+}
+.app-frame .compact-calendar .dusk-pick {
+  --day: 39px;
+  --mist: #ffa978;
+  background: linear-gradient(145deg, #28282e, #202025 60%, #24242a);
+  box-shadow:
+    0 20px 65px #0009,
+    0 3px 8px #0006,
+    inset 0 1px #ffffff12;
+  color: #f0eff3;
+  border: 1px solid #ffffff13;
+  width: min(362px, 92vw);
+  padding: 20px;
+  border-radius: 25px;
+  top: calc(100% + 12px);
+  max-height: min(510px, calc(100vh - 246px));
+  scrollbar-width: thin;
+  animation: surface-in 0.24s var(--spring) both;
+  font-family: Geist, "PingFang SC", sans-serif;
+}
+.pick-row,
+.pick-nav,
+.pick-modes {
+  display: flex;
+  align-items: center;
+}
+.pick-row {
+  justify-content: space-between;
+}
+.pick-nav {
+  gap: 3px;
+}
+.dusk-pick button {
+  position: relative;
+  display: grid;
+  place-items: center;
+  background: none;
+  box-shadow: none;
+  border: 0;
+  min-width: 0;
+  min-height: 0;
+  border-radius: 14px;
+  color: #bdbdc6;
+  font-size: 13px;
+  padding: 0 6px;
+  height: 30px;
+  transition:
+    color 0.2s,
+    background 0.2s;
+}
+.dusk-pick button:hover {
+  background: #ffffff08;
+  color: #fff;
+}
+.dusk-pick button:focus-visible {
+  outline: 1px solid var(--mist);
+  outline-offset: -2px;
+}
+.pick-modes,
+.pick-track,
+.pick-footer span {
+  background: #1b1b20;
+  box-shadow:
+    inset 2px 3px 7px #0006,
+    0 1px #ffffff0f;
+}
+.pick-modes {
+  position: relative;
+  padding: 3px;
+  border-radius: 19px;
+}
+.pick-modes button {
+  width: 53px;
+}
+.pick-modes::before,
+.pick-puck::before,
+.pick-footer button {
+  background: linear-gradient(142deg, #42434b, #323238);
+  box-shadow:
+    inset 1px 1px 1px #ffffff17,
+    0 3px 6px #0007,
+    0 1px 1px #0005;
+}
+.pick-modes::before {
+  position: absolute;
+  content: "";
+  inset: 3px auto 3px 3px;
+  width: 53px;
+  border-radius: 18px;
+  transition: transform 0.35s var(--spring);
+}
+.dusk-pick[data-month="true"] .pick-modes::before {
+  transform: translateX(100%);
+}
+.pick-modes button[aria-pressed="true"] {
+  color: white;
+}
+.pick-number {
+  margin: 14px 3px 16px;
+  text-align: right;
+  line-height: 1.3;
+  font-size: 16px;
+}
+.pick-number strong {
+  font:
+    400 66px/1 Geist,
+    sans-serif;
+  letter-spacing: -4px;
+  animation: pick-change 0.28s var(--spring);
+}
+.pick-number span {
+  display: block;
+  margin-top: 5px;
+  font-size: 13px;
+  color: #a5a6ae;
+}
+@keyframes pick-change {
+  from {
+    transform: translateY(7px);
+    opacity: 0.3;
+  }
+}
+.pick-track {
+  position: relative;
+  display: grid;
+  padding: 0 6px;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  grid-template-rows: 27px;
+  grid-auto-rows: var(--day);
+  border-radius: 17px;
+  height: calc(35px + var(--day));
+  overflow: hidden;
+  transition: height 0.34s var(--spring);
+}
+.dusk-pick[data-month="true"] .pick-track {
+  height: calc(35px + var(--day) * 6);
+}
+.pick-track span {
+  text-align: center;
+  font-size: 11px;
+  color: #aaaab4;
+  padding-top: 9px;
+}
+.pick-track .weekend {
+  color: #df9c79;
+}
+.pick-track button {
+  height: 100%;
+  padding: 0 0 4px;
+  font: 500 15px Geist;
+  color: #dedee3;
+}
+.pick-track button.outside {
+  color: #81818e;
+}
+.pick-track button[aria-current] {
+  color: var(--mist);
+}
+.pick-track button i {
+  position: absolute;
+  bottom: 5px;
+  height: 4px;
+  width: 4px;
+  border-radius: 50%;
+  background: var(--mist);
+}
+.pick-track button i.complete {
+  background: #87d2b5;
+}
+.pick-puck {
+  position: absolute;
+  pointer-events: none;
+  top: 27px;
+  left: 6px;
+  width: calc((100% - 12px) / 7);
+  height: var(--day);
+  transition: transform 0.36s cubic-bezier(0.22, 0.88, 0.23, 1.08);
+}
+.pick-puck::before {
+  content: "";
+  position: absolute;
+  inset: 1px 2px;
+  border-radius: 12px;
+}
+.pick-footer {
+  margin-top: 14px;
+  gap: 14px;
+}
+.pick-footer span {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex: 1;
+  padding: 0 14px;
+  color: #c7c7cf;
+  height: 38px;
+  border-radius: 13px;
+  font-size: 13px;
+}
+.pick-footer span:before {
+  content: "";
+  width: 3px;
+  height: 14px;
+  background: var(--mist);
+  border-radius: 3px;
+}
+.pick-footer button {
+  height: 37px;
+  width: 37px;
+  border-radius: 50%;
+  color: var(--mist);
+}
+@media (max-height: 730px) {
+  .app-frame .compact-calendar .dusk-pick {
+    --day: 32px;
+    padding: 13px 16px;
+    top: calc(100% + 14px);
+    max-height: calc(100vh - 214px);
+  }
+  .pick-number {
+    margin: 6px 3px 9px;
+  }
+  .pick-number strong {
+    font-size: 49px;
+  }
+  .pick-footer {
+    margin-top: 9px;
+  }
+}
+
+.app-frame .status-lane__tasks {
+  position: relative;
+  overflow-anchor: none;
+}
+.app-frame .status-lane {
+  --drop: #93c0ff;
+}
+.app-frame .status-lane.tone-yellow {
+  --drop: #ffc699;
+}
+.app-frame .status-lane.tone-green {
+  --drop: #86d3b4;
+}
+.app-frame .status-lane.is-drop-target {
+  transform: none;
+  background: transparent;
+  box-shadow: none;
+}
+.app-frame .status-lane > header {
+  transition:
+    color 0.18s ease,
+    background 0.2s;
+  border-radius: 12px;
+}
+.app-frame .status-lane.is-drop-target > header {
+  background: color-mix(in srgb, var(--drop) 10%, transparent);
+}
+.app-frame .status-lane.is-drop-target > header :is(b, strong) {
+  color: var(--drop);
+}
+.app-frame .status-lane .lane-task.task-lift {
+  position: absolute;
+  left: 0;
+  pointer-events: none;
+  z-index: 3;
+  opacity: 1;
+  background: linear-gradient(130deg, #49494f, #2c2c32);
+  border-color: #ffffff61;
+  box-shadow:
+    0 15px 35px #0006,
+    inset 0 1px #ffffff23;
+  transform: rotate(-1.6deg) scale(1.018);
+  animation: none;
+  transition: none;
+}
+.app-frame .status-lane__tasks .lane-task.is-vacated {
+  position: absolute;
+  inset: 0 0 auto;
+  opacity: 0;
+  pointer-events: none;
+}
+.app-frame .task-slot {
+  grid-column: 1;
+  height: var(--task-height);
+  border-radius: 15px;
+  border: 1px dashed color-mix(in srgb, var(--drop) 55%, transparent);
+  background: color-mix(in srgb, var(--drop) 7%, transparent);
+  animation: surface-in 0.26s var(--spring) both;
+}
+@media (prefers-reduced-motion: reduce) {
+  :is(.dusk-boot, .focus-widget, .dusk-pick, .status-lane),
+  :is(.dusk-boot, .focus-widget, .dusk-pick, .status-lane) *,
+  .dusk-boot::before,
+  .boot-beam::after,
+  .pick-modes::before {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+/* Keep the live region out of the scroll extent when a failed move posts a notice. */
+html:not([data-surface]) .notice-center + .sr-only {
+  position: fixed;
+  top: 0;
+  left: 0;
+}
+html[data-motion="off"] .dusk-boot::before,
+html[data-motion="off"] .boot-beam::after,
+html[data-motion="off"] .boot-sign,
+html[data-motion="off"] .pick-modes::before {
+  animation: none !important;
+  transition: none !important;
+}

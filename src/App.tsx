@@ -1,3 +1,4 @@
+import { Mark } from "./dusk/Mark";
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { LogOut, RefreshCw, WifiOff } from "lucide-react";
 import { useAuth } from "./auth/AuthContext";
@@ -124,13 +125,9 @@ export function App() {
 
   if (loading) {
     content = (
-      <div className="app-loader" role="status" aria-label="正在恢复登录状态">
-        <div className="loader-orbit">
-          <span />
-          <span />
-        </div>
-        <b>同频</b>
-        <small>正在恢复你的工作现场…</small>
+      <div className="dusk-boot" role="status" aria-label="正在恢复登录状态">
+        <div className="boot-sign"><Mark /><b>同频</b></div>
+        <div className="boot-beam" aria-hidden="true" />
       </div>
     );
   } else if (startupError) {
