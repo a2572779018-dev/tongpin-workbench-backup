@@ -847,8 +847,34 @@ html[data-motion="off"] .dusk-switch i:before {
 }
 
 /* The titlebar is integrated into the desktop header. */
-html[data-app-view] .desktop-titlebar {
+html[data-app-view] .desktop-titlebar:not(:has(.desktop-titlebar__controls)),
+html[data-app-view] .desktop-titlebar > :not(.desktop-titlebar__controls) {
   display: none;
+}
+html[data-app-view] .desktop-titlebar:has(.desktop-titlebar__controls) {
+  position: fixed;
+  inset: 0 0 auto auto;
+  display: flex;
+  width: max-content;
+  height: 28px;
+  background: transparent;
+  border: 0;
+  z-index: 100;
+}
+html:not([data-surface]) .desktop-titlebar__controls,
+html:not([data-surface]) .desktop-titlebar__controls button {
+  border: 0;
+  color: #ecedf0;
+}
+html[data-app-view] .desktop-titlebar__controls button {
+  width: 42px;
+}
+html:not([data-surface]) .desktop-titlebar__controls button:hover {
+  background: #ffffff20;
+}
+html:not([data-surface]) .desktop-titlebar__controls .desktop-titlebar__close:hover {
+  background: #c42b36;
+  color: white;
 }
 html[data-app-view] body.desktop-runtime {
   padding-top: 0;

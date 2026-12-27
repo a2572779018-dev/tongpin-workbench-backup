@@ -1,4 +1,5 @@
 // Run via node_modules/.bin/electron scripts/dusk-real/check.cjs after vite build.
+// Add --win-frame for a focused check of the Windows controls using offline IPC.
 // Test-only HTML outside dist; never attach to a user's profile, preload or API.
 const { app, BrowserWindow, session } = require("electron");
 const fs = require("node:fs"),
@@ -6,13 +7,15 @@ const fs = require("node:fs"),
   assert = require("node:assert/strict");
 const { pathToFileURL } = require("node:url");
 const root = path.resolve(__dirname, "../.."),
-  out = path.join(root, "artifacts/dusk");
+  appVersion = require("../../package.json").version,
+  winFrame = process.argv.includes("--win-frame"),
+  out = path.join(root, "artifacts/dusk", winFrame ? "win-frame" : "");
 fs.mkdirSync(out, { recursive: true });
 const tmp = fs.mkdtempSync(path.join(out, "smoke-"));
 app.setPath("userData", tmp);
 app.dock?.hide();
 const wait = (n) => new Promise((r) => setTimeout(r, n));
-function fixture(role, dashboard) {
+function fixture(role, dashboard, version, platform) {
   console.error = (...a) =>
     console.warn("ERR", ...a.map((e) => (e instanceof Error ? e.message : String(e))));
   if (role === "boss") {
@@ -37,7 +40,7 @@ function fixture(role, dashboard) {
   const now = new Date(),
     iso = now.toISOString(),
     date = new Date(+now + 8 * 3600000).toISOString().slice(0, 10);
-  localStorage.setItem("tongpin:last-announced-release", "0.1.55");
+  localStorage.setItem("tongpin:last-announced-release", version);
   const user = {
     id: "11111111-1111-4111-8111-111111111111",
     email: role + "@test.invalid",
@@ -89,8 +92,8 @@ function fixture(role, dashboard) {
     yes = async () => true;
   window.tongpin = {
     apiUrl: "http://127.0.0.1:4318",
-    platform: "darwin",
-    versions: { app: "0.1.55", electron: "43.2.0" },
+    platform,
+    versions: { app: version, electron: "43.2.0" },
     relationshipGraph: {
       open: async () => ({ scopeToken: "offline", content: null, revision: 0 }),
       release: yes,
@@ -126,6 +129,25 @@ function fixture(role, dashboard) {
     onDesktopNoticeDismiss: subscribe,
     onUpdaterStatus: subscribe,
   };
+  if (platform === "win32") {
+    let maximized = false;
+    const listeners = new Set();
+    window.frameCalls = [];
+    window.tongpin.windowControls = {
+      isMaximized: async () => maximized,
+      onMaximizedChange: (fn) => {
+        listeners.add(fn);
+        return () => listeners.delete(fn);
+      },
+      minimize: async () => window.frameCalls.push("minimize"),
+      toggleMaximize: async () => {
+        maximized = !maximized;
+        window.frameCalls.push(maximized ? "maximize" : "restore");
+        listeners.forEach((fn) => fn(maximized));
+      },
+      close: async () => window.frameCalls.push("close"),
+    };
+  }
   window.WebSocket = class extends EventTarget {
     static CONNECTING = 0;
     static OPEN = 1;
@@ -378,9 +400,7 @@ async function run(role, views) {
     '"><script>(' +
     fixture.toString() +
     ")(" +
-    JSON.stringify(role) +
-    "," +
-    JSON.stringify(dashboard) +
+    [role, dashboard, appVersion, winFrame ? "win32" : "darwin"].map((arg) => JSON.stringify(arg)).join(",") +
     ")</script>";
   fs.writeFileSync(
     file,
@@ -505,6 +525,32 @@ async function run(role, views) {
     await wait(55);
     return point;
   }
+  async function checkWindowControls() {
+    await find("html[data-app-view] .desktop-titlebar__controls");
+    const actions = [
+      ["最小化窗口", "minimize"],
+      ["最大化窗口", "maximize"],
+      ["还原窗口", "restore"],
+      ["关闭窗口", "close"],
+    ];
+    for (const [index, [label, action]] of actions.entries()) {
+      const selector = `.desktop-titlebar__controls button[aria-label="${label}"]`;
+      await find(selector);
+      const point = await hover(selector);
+      assert(
+        await js(`(() => {
+          const button = ${q(selector)};
+          return !button.disabled && button.checkVisibility({ opacityProperty: true, visibilityProperty: true }) &&
+            button.contains(document.elementFromPoint(${point.x}, ${point.y}));
+        })()`),
+        role + " cannot hit " + label,
+      );
+      wc.sendInputEvent({ type: "mouseDown", button: "left", clickCount: 1, ...point });
+      wc.sendInputEvent({ type: "mouseUp", button: "left", clickCount: 1, ...point });
+      await until(`window.frameCalls[${index}] === "${action}"`);
+    }
+    assert.deepEqual(await js("window.frameCalls"), actions.map(([, name]) => name));
+  }
   async function checkGlow() {
     await hover(".dusk-metrics button");
     await find(".dusk-button-glow");
@@ -610,6 +656,12 @@ async function run(role, views) {
     );
     await wc.capturePage();
     await shot("main");
+    if (winFrame) {
+      await checkWindowControls();
+      assert.deepEqual(errors, []);
+      console.log("PASS", role, "Windows frame controls (offline IPC)", appVersion);
+      return;
+    }
     if (role === "boss") {
       await click('[aria-label="工作汇报"]');
       await click('.work-report-pending button');

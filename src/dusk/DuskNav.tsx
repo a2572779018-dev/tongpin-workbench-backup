@@ -148,7 +148,7 @@ export function DuskNav({
 }: Props) {
   const key = "dusk.v1." + user.id;
   const [prefs, set] = useState(() => stored(key));
-  const [panel, setPanel] = useState<"settings" | "find" | "graph" | null>(null);
+  const [panel, setPanel] = useState<"settings" | "find" | null>(null);
   const [search, setSearch] = useState("");
   const [hover, highlight] = useState(-1);
   const [photo, setPhoto] = useState<Blob>();
@@ -248,15 +248,10 @@ export function DuskNav({
       wait(false);
     }
   }
-  const graphAcknowledged = useRef(false);
   function navigate(target: Destination) {
     if (target === "calendar" || target === "overview" || target === "home") {
       setPanel(null);
       go("home", () => select(target));
-      return;
-    }
-    if (target === "relations" && view !== target && !graphAcknowledged.current) {
-      setPanel("graph");
       return;
     }
     setPanel(null);
@@ -373,25 +368,6 @@ export function DuskNav({
           </div>
         </div>
       </aside>
-      {panel === "graph" && (
-        <Sheet title="客户脉络图" close={() => setPanel(null)}>
-          <p>
-            预览版使用独立的本机资料。正式版的客户图不会自动复制过来，在这里保存可能覆盖老板端的同步视图。
-          </p>
-          <div className="dusk-options">
-            <button onClick={() => setPanel(null)}>取消</button>
-            <button
-              className="dusk-positive"
-              onClick={() => {
-                graphAcknowledged.current = true;
-                navigate("relations");
-              }}
-            >
-              继续打开
-            </button>
-          </div>
-        </Sheet>
-      )}
       {panel === "find" && (
         <Sheet title="前往" close={() => setPanel(null)}>
           <div
@@ -424,7 +400,7 @@ export function DuskNav({
           <div className="dusk-info">
             <div>
               <b>{user.name}</b>
-              <small>{role}</small>
+              <small>{role}{window.tongpin?.versions.app && ` · v${window.tongpin.versions.app}`}</small>
             </div>
             <button
               onClick={() => {

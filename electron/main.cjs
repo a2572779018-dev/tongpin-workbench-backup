@@ -1355,19 +1355,19 @@ async function showDesktopNotice(payload) {
 async function createWindow() {
   relationshipWindowCloseApproved = false;
   mainWindow = new BrowserWindow({
-    width: 1440,
-    height: 920,
-    minWidth: 1050,
-    minHeight: 680,
+    width: Math.min(1160, screen.getPrimaryDisplay().workAreaSize.width - 32),
+    height: Math.min(900, screen.getPrimaryDisplay().workAreaSize.height - 32),
+    minWidth: 880,
+    minHeight: 610,
     show: false,
     minimizable: !isWindows,
-    backgroundColor: "#f4efe4",
+    backgroundColor: "#0e0e10",
     title: "同频",
     frame: isMac,
     ...(isMac
       ? {
           titleBarStyle: "hiddenInset",
-          trafficLightPosition: { x: 16, y: 15 },
+          trafficLightPosition: { x: 9, y: 6 },
         }
       : {
           icon: APP_ICON_PATH,

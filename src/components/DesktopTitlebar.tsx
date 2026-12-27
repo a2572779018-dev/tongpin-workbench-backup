@@ -76,7 +76,7 @@ export function DesktopTitlebar({
         aria-hidden="true"
       >
         {!centerLabel && <span />}
-        {centerLabel ? centerLabel+"  ·  暮色预览" : "同频  ·  暮色预览"}
+        {centerLabel || "同频"}
       </div>
 
       {!isMac && (

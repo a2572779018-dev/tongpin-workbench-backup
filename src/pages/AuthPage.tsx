@@ -382,7 +382,7 @@ export function AuthPage() {
     <main className="auth-page">
       <section className="dusk-intro">
         <div className="dusk-brand"><Mark />同频</div>
-        <div className="dusk-signature"><span>TONGPIN</span><b>暮色预览</b></div>
+        <div className="dusk-signature"><span>TONGPIN</span><b>同频</b></div>
       </section>
       <section className="auth-panel">
         <div className="auth-card">
