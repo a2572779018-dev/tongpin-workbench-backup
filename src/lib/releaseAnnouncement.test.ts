@@ -34,7 +34,7 @@ describe("release announcement", () => {
       }),
     ).toBe(true);
     const body = formatReleaseAnnouncementBody(announcement!);
-    for (const change of ["同频周计划", "周期任务", "任务记录", "日报", "周报", "午休"]) {
+    for (const change of ["快捷待办", "优先级", "Windows", "任务栏", "程序坞"]) {
       expect(body).toContain(change);
     }
   });
