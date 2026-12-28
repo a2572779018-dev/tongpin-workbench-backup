@@ -195,13 +195,12 @@ describe("Electron quick task hot corner policy", () => {
 
   it("mirrors the Windows affordance inward from the top-left", () => {
     expect(quickTaskCss).toContain("align-items: flex-start;");
+    expect(quickTaskCss).toContain(".quick-corner-button:active");
     expect(quickTaskCss).toContain(
       "transform: translate(10px, -10px) scale(0.72);",
     );
     expect(quickTaskCss).toContain("transform-origin: right top;");
     expect(quickTaskCss).toContain("border-radius: 0 0 0 14px;");
-    expect(quickTaskCss).toContain("box-shadow: -3px 3px 0 #171717;");
-    expect(quickTaskCss).toContain("transform: translate(-2px, 2px);");
     expect(quickTaskCss).toContain(
       'html[data-corner-side="left"] .quick-corner-stage',
     );
@@ -211,8 +210,6 @@ describe("Electron quick task hot corner policy", () => {
     );
     expect(quickTaskCss).toContain("transform-origin: left top;");
     expect(quickTaskCss).toContain("border-radius: 0 0 14px 0;");
-    expect(quickTaskCss).toContain("box-shadow: 3px 3px 0 #171717;");
-    expect(quickTaskCss).toContain("transform: translate(2px, 2px);");
     expect(electronMain).toContain(
       'const QUICK_CORNER_SIDE = isWindows ? "left" : "right";',
     );
@@ -302,6 +299,20 @@ describe("Electron quick task hot corner policy", () => {
         panelBounds: getQuickPanelBounds(workArea),
       }),
     ).toBe(false);
+  });
+
+  it("discards the panel, draft and pending requests when the session ends", () => {
+    const availability = sourceBetween(
+      'ipcMain.on("quick-task:set-availability"',
+      'ipcMain.handle("quick-task:open-panel"',
+    );
+    expect(availability).toContain("destroyQuickTaskWindows();");
+    const destroy = sourceBetween(
+      "function destroyQuickTaskWindows() {",
+      "async function loadQuickTaskSurface(",
+    );
+    expect(destroy).toContain("rejectPendingQuickTaskRequests();");
+    expect(destroy).toContain("quickPanelWindow.destroy();");
   });
 
   it("accepts only narrow task commands", () => {

@@ -7,18 +7,16 @@ export function QuickTaskBridge() {
   const { api, loading, session, startupError } = useAuth();
   const quickTasks = window.tongpin?.quickTasks;
 
+  const quickAccountId =
+    !loading && !startupError && session?.user.status === "active" && session.user.role !== "admin"
+      ? session.user.id
+      : null;
+
   useEffect(() => {
     if (!quickTasks) return;
-    const enabled = Boolean(
-      !loading &&
-        !startupError &&
-        session &&
-        session.user.status === "active" &&
-        session.user.role !== "admin",
-    );
-    quickTasks.setAvailability(enabled);
+    quickTasks.setAvailability(Boolean(quickAccountId));
     return () => quickTasks.setAvailability(false);
-  }, [loading, quickTasks, session, startupError]);
+  }, [quickTasks, quickAccountId]);
 
   useEffect(() => {
     if (!quickTasks) return;

@@ -52,7 +52,7 @@ export function QuickCorner() {
         tabIndex={visible ? 0 : -1}
         onClick={() => void getBridge()?.openPanel()}
       >
-        <ListPlus aria-hidden="true" strokeWidth={2.4} />
+        <ListPlus aria-hidden="true" strokeWidth={1.8} />
       </button>
     </main>
   );

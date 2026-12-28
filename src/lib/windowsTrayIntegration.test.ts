@@ -65,11 +65,10 @@ describe("Windows tray integration", () => {
     );
   });
 
-  it("uses the custom tray path on Windows while retaining native macOS minimize", () => {
-    expect(electronMain).toContain("    minimizable: !isWindows,");
-    expect(electronMain).toContain(
-      'mainWindow.on("minimize", () => {\n    if (isWindows) hideMainWindowToTray();\n  });',
-    );
+  it("reserves tray hiding for the Windows titlebar and leaves taskbar clicks to the OS", () => {
+    const create = sourceBetween("async function createWindow() {", 'mainWindow.on("close"');
+    expect(create).toContain("minimizable: true,");
+    expect(electronMain).not.toContain('mainWindow.on("minimize"');
 
     const minimizeHandler = sourceBetween(
       'ipcMain.handle("window:minimize", (event) => {',

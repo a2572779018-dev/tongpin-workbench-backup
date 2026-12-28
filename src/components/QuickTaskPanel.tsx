@@ -1,5 +1,7 @@
 import {
-  FormEvent,
+  type CSSProperties,
+  type FormEvent,
+  type KeyboardEvent as ReactKeyboardEvent,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -11,7 +13,8 @@ import {
   ArrowUpRight,
   Check,
   Circle,
-  ListTodo,
+  CircleCheck,
+  RefreshCw,
   LoaderCircle,
   Plus,
   X,
@@ -23,6 +26,10 @@ import {
   shanghaiDateKey,
   sortQuickTasks,
 } from "../lib/quickTaskPanel";
+import { bindButtonGlow } from "../dusk/buttonGlow";
+import { Mark } from "../dusk/Mark";
+import { motionEnabled } from "../dusk/taskMotion";
+import { revealQuickPanel, trackQuickRow, useQuickRows } from "./quickTaskMotion";
 import { TASK_PRIORITY_META } from "../lib/taskPriority";
 import type { Task, TaskPriority, TaskStatus } from "../types";
 
@@ -39,6 +46,7 @@ interface QuickTaskBridge {
   onTasksChanged?(callback: () => void): () => void;
 }
 
+const SYNC_FAILURE = "同步失败";
 const PREVIEW_USER_ID = "preview-member";
 
 function getBridge(): QuickTaskBridge | undefined {
@@ -117,6 +125,9 @@ export function QuickTaskPanel() {
   const [submitting, setSubmitting] = useState(false);
   const [updatingTaskId, setUpdatingTaskId] = useState<string | null>(null);
   const [error, setError] = useState("");
+  const panelRef = useRef<HTMLElement>(null);
+  const [hold, setHold] = useState<{ id: string; index: number } | null>(null);
+  const [createdId, setCreatedId] = useState<string | null>(null);
   const titleInputRef = useRef<HTMLInputElement>(null);
   const refreshGenerationRef = useRef(0);
   const dateKey = shanghaiDateKey();
@@ -129,6 +140,8 @@ export function QuickTaskPanel() {
       document.body.classList.remove("quick-panel-surface");
     };
   }, []);
+
+  useEffect(bindButtonGlow, []);
 
   const refreshTasks = useCallback(async () => {
     if (isPreview) {
@@ -156,7 +169,7 @@ export function QuickTaskPanel() {
       }
     } catch {
       if (generation === refreshGenerationRef.current) {
-        setError("同步失败，请稍后重试");
+        setError(SYNC_FAILURE);
       }
     } finally {
       if (generation === refreshGenerationRef.current) {
@@ -171,13 +184,22 @@ export function QuickTaskPanel() {
 
   useEffect(() => {
     const bridge = getBridge();
+    let focusTimer = 0;
+    const reveal = () => {
+      window.clearTimeout(focusTimer);
+      revealQuickPanel(panelRef.current);
+      focusTimer = window.setTimeout(() => titleInputRef.current?.focus({ preventScroll: true }), 70);
+    };
     const removers: Array<() => void> = [];
 
     if (bridge?.onPanelVisibility) {
       removers.push(
         bridge.onPanelVisibility((visible) => {
-          if (!visible) return;
-          window.setTimeout(() => titleInputRef.current?.focus(), 80);
+          if (!visible) {
+            window.clearTimeout(focusTimer);
+            return;
+          }
+          reveal();
           void refreshTasks();
         }),
       );
@@ -187,20 +209,66 @@ export function QuickTaskPanel() {
     }
 
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
+      if (event.key === "Escape" && !event.isComposing) {
         void bridge?.closePanel();
       }
     };
     window.addEventListener("keydown", onKeyDown);
-    window.setTimeout(() => titleInputRef.current?.focus(), 100);
+    reveal();
 
     return () => {
+      window.clearTimeout(focusTimer);
       removers.forEach((remove) => remove());
       window.removeEventListener("keydown", onKeyDown);
     };
   }, [refreshTasks]);
 
-  const sortedTasks = useMemo(() => sortQuickTasks(tasks), [tasks]);
+  // Keep the checkmark under the pointer briefly, then settle into priority order.
+  const sortedTasks = useMemo(() => {
+    const ordered = sortQuickTasks(tasks);
+    if (hold) {
+      const index = ordered.findIndex((task) => task.id === hold.id);
+      if (index >= 0 && index !== hold.index) {
+        const [checked] = ordered.splice(index, 1);
+        ordered.splice(hold.index, 0, checked);
+      }
+    }
+    return ordered;
+  }, [tasks, hold]);
+  const listRef = useQuickRows(sortedTasks);
+  useEffect(() => {
+    if (!hold || updatingTaskId) return;
+    const timer = window.setTimeout(() => setHold(null), 260);
+    return () => window.clearTimeout(timer);
+  }, [hold, updatingTaskId]);
+
+  useLayoutEffect(() => {
+    if (!createdId) return;
+    const row = listRef.current?.querySelector<HTMLElement>(
+      '[data-task-id="' + CSS.escape(createdId) + '"]',
+    );
+    row?.scrollIntoView({ block: "nearest", behavior: motionEnabled() ? "smooth" : "instant" });
+    if (motionEnabled()) row?.animate(
+      [{ borderColor: "var(--priority)" }, { borderColor: "var(--stroke)" }],
+      { duration: 850 },
+    );
+    setCreatedId(null);
+  }, [createdId, listRef]);
+
+  function navigatePriority(event: ReactKeyboardEvent<HTMLButtonElement>, option: TaskPriority) {
+    const actions: Record<string, number> = {
+      ArrowLeft: Math.max(0, QUICK_TASK_PRIORITIES.indexOf(option) - 1),
+      ArrowRight: Math.min(QUICK_TASK_PRIORITIES.length - 1, QUICK_TASK_PRIORITIES.indexOf(option) + 1),
+      Home: 0,
+      End: QUICK_TASK_PRIORITIES.length - 1,
+    };
+    if (!Object.hasOwn(actions, event.key)) return;
+    event.preventDefault();
+    const index = actions[event.key];
+    setPriority(QUICK_TASK_PRIORITIES[index]);
+    event.currentTarget.parentElement?.querySelectorAll("button")[index]?.focus();
+  }
+
   const pendingCount = tasks.filter((task) => task.status !== "done").length;
 
   async function createTask(event: FormEvent<HTMLFormElement>) {
@@ -228,6 +296,7 @@ export function QuickTaskPanel() {
         task.createdAt = createdAt;
         task.updatedAt = createdAt;
         setTasks((current) => [task, ...current]);
+        setCreatedId(task.id);
       } else {
         const bridge = getBridge();
         if (!bridge) throw new Error("Missing bridge");
@@ -238,6 +307,7 @@ export function QuickTaskPanel() {
         });
         const resultTasks = readTasks(result);
         const task = readTask(result);
+        if (task) setCreatedId(task.id);
         if (resultTasks) {
           setTasks(resultTasks);
         } else if (task) {
@@ -246,8 +316,9 @@ export function QuickTaskPanel() {
           await refreshTasks();
         }
       }
-      setTitle("");
-      titleInputRef.current?.focus();
+      // The user may have started typing the next item while the request was in flight.
+      setTitle((current) => current === title ? "" : current);
+      titleInputRef.current?.focus({ preventScroll: true });
     } catch {
       setError("添加失败，请重试");
     } finally {
@@ -258,6 +329,9 @@ export function QuickTaskPanel() {
   async function toggleTask(task: Task) {
     if (updatingTaskId) return;
     const nextStatus: TaskStatus = task.status === "done" ? "todo" : "done";
+    if (motionEnabled()) {
+      setHold({ id: task.id, index: sortedTasks.findIndex((t) => t.id === task.id) });
+    }
     setUpdatingTaskId(task.id);
     refreshGenerationRef.current += 1;
     setLoading(false);
@@ -295,6 +369,7 @@ export function QuickTaskPanel() {
         }
       }
     } catch {
+      setHold(null);
       setError("任务状态更新失败");
     } finally {
       setUpdatingTaskId(null);
@@ -303,12 +378,10 @@ export function QuickTaskPanel() {
 
   return (
     <main className="quick-task-stage">
-      <section className="quick-task-panel" aria-label="快捷待办">
+      <section ref={panelRef} className="quick-task-panel" aria-label="快捷待办">
         <header className="quick-task-header">
           <div className="quick-task-heading">
-            <span className="quick-task-mark" aria-hidden="true">
-              <ListTodo strokeWidth={2.5} />
-            </span>
+            <Mark />
             <div>
               <h1>今日待办</h1>
               <p>{formatQuickTaskDate(dateKey)}</p>
@@ -338,6 +411,9 @@ export function QuickTaskPanel() {
               placeholder="新建待办…"
               autoComplete="off"
               onChange={(event) => setTitle(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" && event.nativeEvent.isComposing) event.preventDefault();
+              }}
             />
             <button
               className="quick-task-add-button"
@@ -348,20 +424,30 @@ export function QuickTaskPanel() {
               {submitting ? (
                 <LoaderCircle className="is-spinning" aria-hidden="true" />
               ) : (
-                <Plus aria-hidden="true" strokeWidth={3} />
+                <Plus aria-hidden="true" />
               )}
             </button>
           </div>
-          <fieldset className="quick-task-priorities" aria-label="任务优先级">
+          <fieldset
+            className="quick-task-priorities"
+            aria-label="任务优先级"
+            data-quick-priority={priority}
+            style={{ "--selected": QUICK_TASK_PRIORITIES.indexOf(priority) } as CSSProperties}
+          >
             <legend className="sr-only">任务优先级</legend>
             {QUICK_TASK_PRIORITIES.map((option) => (
               <button
                 key={option}
-                className={priority === option ? "is-selected" : ""}
+                data-quick-priority={option}
+                aria-label={TASK_PRIORITY_META[option].label}
+                onKeyDown={(event) => navigatePriority(event, option)}
                 type="button"
                 aria-pressed={priority === option}
                 title={TASK_PRIORITY_META[option].label}
-                onClick={() => setPriority(option)}
+                onClick={(event) => {
+                  setPriority(option);
+                  if (event.detail) titleInputRef.current?.focus({ preventScroll: true });
+                }}
               >
                 {option.toUpperCase()}
               </button>
@@ -369,20 +455,34 @@ export function QuickTaskPanel() {
           </fieldset>
         </form>
 
-        <div className="quick-task-list-heading">
-          <span>{pendingCount} 项待完成</span>
+        <div className="quick-task-list-heading" aria-live="polite" aria-atomic="true">
+          {tasks.length > 0 && <>
+            <span>待完成 {pendingCount}</span>
+            <span className="quick-task-meter" aria-hidden="true">
+              <i style={{ transform: "scaleX(" + (1 - pendingCount / tasks.length) + ")" }} />
+            </span>
+            <span>已完成 {tasks.length - pendingCount}</span>
+          </>}
         </div>
 
-        <div className="quick-task-list" role="list" aria-busy={loading}>
-          {loading ? (
+        <div
+          className="quick-task-list"
+          role="list"
+          ref={listRef}
+          aria-busy={loading}
+          onPointerMove={trackQuickRow}
+          onPointerLeave={(event) => delete event.currentTarget.dataset.hovering}
+          onScroll={(event) => delete event.currentTarget.dataset.hovering}
+        >
+          {loading && !tasks.length ? (
             <div className="quick-task-state">
               <LoaderCircle className="is-spinning" aria-hidden="true" />
               <span>正在同步</span>
             </div>
-          ) : sortedTasks.length === 0 ? (
-            <div className="quick-task-state quick-task-state--empty">
+          ) : !tasks.length && !error ? (
+            <div className="quick-task-state">
               <Check aria-hidden="true" />
-              <strong>今天的待办已清空</strong>
+              <strong>今日暂无待办</strong>
             </div>
           ) : (
             sortedTasks.map((task) => {
@@ -391,20 +491,23 @@ export function QuickTaskPanel() {
               return (
                 <article
                   key={task.id}
-                  className={`quick-task-item priority-${task.priority}${done ? " is-done" : ""}`}
+                  data-task-id={task.id}
+                  data-quick-priority={task.priority}
+                  className={done ? "quick-task-item is-done" : "quick-task-item"}
                   role="listitem"
                 >
                   <button
                     type="button"
                     className="quick-task-toggle"
                     aria-label={done ? `恢复待办：${task.title}` : `完成待办：${task.title}`}
-                    disabled={updating}
+                    disabled={updatingTaskId !== null}
+                    aria-busy={updating}
                     onClick={() => void toggleTask(task)}
                   >
                     {updating ? (
                       <LoaderCircle className="is-spinning" aria-hidden="true" />
                     ) : done ? (
-                      <Check aria-hidden="true" strokeWidth={3} />
+                      <CircleCheck className="quick-task-checked" aria-hidden="true" />
                     ) : (
                       <Circle aria-hidden="true" />
                     )}
@@ -413,7 +516,7 @@ export function QuickTaskPanel() {
                     <span className="quick-task-priority-label">
                       {task.priority.toUpperCase()}
                     </span>
-                    <strong>{task.title}</strong>
+                    <strong title={task.title}>{task.title}</strong>
                   </div>
                 </article>
               );
@@ -422,11 +525,18 @@ export function QuickTaskPanel() {
         </div>
 
         <div className="quick-task-error" aria-live="polite">
-          {error}
+          {error && <>
+            <span>{error}</span>
+            {error === SYNC_FAILURE && (
+              <button type="button" onClick={() => void refreshTasks()}>
+                <RefreshCw aria-hidden="true" />重试
+              </button>
+            )}
+          </>}
         </div>
 
         <footer className="quick-task-footer">
-          <span>同频快捷待办</span>
+          <span>Esc 关闭</span>
           <button type="button" onClick={() => void getBridge()?.openMain()}>
             打开完整同频
             <ArrowUpRight aria-hidden="true" />

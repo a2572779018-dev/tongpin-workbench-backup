@@ -82,6 +82,7 @@ export function DesktopTitlebar({
       {!isMac && (
         <div
           className="desktop-titlebar__controls"
+          data-native-cursor
           onDoubleClick={(event) => event.stopPropagation()}
         >
           <button

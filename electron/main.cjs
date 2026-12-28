@@ -20,6 +20,7 @@ const {
   systemPreferences,
   Tray,
 } = require("electron");
+const { shouldMinimizeOnReopen } = require("./dock-activation.cjs");
 const { createWallpaperStore, createIconSync } = require("./appearance.cjs");
 const { autoUpdater } = require("electron-updater");
 const {
@@ -139,6 +140,7 @@ const QUICK_CORNER_LEAVE_MS = 250;
 const QUICK_CORNER_POLL_MS = 80;
 const QUICK_TASK_REQUEST_TIMEOUT_MS = 12_000;
 let mainWindow = null;
+let mainWindowFocusedAt = null;
 let windowsTray = null;
 let noticeWindow = null;
 let quickCornerWindow = null;
@@ -544,18 +546,23 @@ async function loadQuickTaskSurface(targetWindow, surface) {
   const query = { surface };
   if (surface === "quick-corner") query.cornerSide = QUICK_CORNER_SIDE;
   if (isQuickTaskPreview) query.preview = "1";
-  if (isDevelopment) {
-    const target = new URL(process.env.VITE_DEV_SERVER_URL);
-    for (const [key, value] of Object.entries(query)) {
-      target.searchParams.set(key, value);
+  try {
+    if (isDevelopment) {
+      const target = new URL(process.env.VITE_DEV_SERVER_URL);
+      for (const [key, value] of Object.entries(query)) {
+        target.searchParams.set(key, value);
+      }
+      await targetWindow.loadURL(target.toString());
+      return;
     }
-    await targetWindow.loadURL(target.toString());
-    return;
+    await targetWindow.loadFile(
+      path.join(__dirname, "..", "dist", "renderer", "index.html"),
+      { query },
+    );
+  } catch (error) {
+    // Signing out while the surface loads cancels its navigation.
+    if (!targetWindow.isDestroyed()) throw error;
   }
-  await targetWindow.loadFile(
-    path.join(__dirname, "..", "dist", "renderer", "index.html"),
-    { query },
-  );
 }
 
 function configureQuickTaskWindowSecurity(targetWindow) {
@@ -606,8 +613,9 @@ async function ensureQuickCornerWindow() {
   quickCornerWindow.on("closed", () => {
     quickCornerWindow = null;
   });
-  await loadQuickTaskSurface(quickCornerWindow, "quick-corner");
-  return quickCornerWindow;
+  const target = quickCornerWindow;
+  await loadQuickTaskSurface(target, "quick-corner");
+  return target;
 }
 
 async function ensureQuickPanelWindow() {
@@ -649,8 +657,9 @@ async function ensureQuickPanelWindow() {
     quickPanelWindow = null;
     rejectPendingQuickTaskRequests();
   });
-  await loadQuickTaskSurface(quickPanelWindow, "quick-panel");
-  return quickPanelWindow;
+  const target = quickPanelWindow;
+  await loadQuickTaskSurface(target, "quick-panel");
+  return target;
 }
 
 async function showQuickCorner(display, { force = false } = {}) {
@@ -663,7 +672,7 @@ async function showQuickCorner(display, { force = false } = {}) {
     quickCornerHideTimer = null;
   }
   const target = await ensureQuickCornerWindow();
-  if (!canShowQuickTasks()) return false;
+  if (target.isDestroyed() || target !== quickCornerWindow || !canShowQuickTasks()) return false;
   const currentPoint = screen.getCursorScreenPoint();
   const currentDisplay = screen.getDisplayNearestPoint(currentPoint);
   const currentCornerArea = getQuickCornerDisplayArea(currentDisplay);
@@ -707,7 +716,7 @@ async function showQuickPanel() {
   const point = screen.getCursorScreenPoint();
   const display = screen.getDisplayNearestPoint(point);
   const target = await ensureQuickPanelWindow();
-  if (!canShowQuickTasks()) return false;
+  if (target.isDestroyed() || target !== quickPanelWindow || !canShowQuickTasks()) return false;
   hideQuickCorner({ animate: false });
   target.setBounds(
     getQuickPanelBounds(
@@ -1362,7 +1371,7 @@ async function createWindow() {
     minWidth: 880,
     minHeight: 610,
     show: false,
-    minimizable: !isWindows,
+    minimizable: true,
     backgroundColor: "#0e0e10",
     title: "同频",
     frame: isMac,
@@ -1401,9 +1410,11 @@ async function createWindow() {
   };
   mainWindow.on("maximize", sendMaximizedState);
   mainWindow.on("unmaximize", sendMaximizedState);
-  mainWindow.on("minimize", () => {
-    if (isWindows) hideMainWindowToTray();
-  });
+  // Leave OS minimize alone. Only the Windows titlebar button hides to tray.
+  if (isMac) {
+    mainWindow.on("focus", () => { mainWindowFocusedAt = performance.now(); });
+    mainWindow.on("blur", () => { mainWindowFocusedAt = null; });
+  }
   mainWindow.on("close", (event) => {
     if (relationshipWindowCloseApproved || !activeRelationshipGraphScope) {
       return;
@@ -1443,6 +1454,7 @@ async function createWindow() {
     void computerAgent?.stop("window_closed");
     resetRelationshipGraphScope();
     mainWindow = null;
+    mainWindowFocusedAt = null;
     quickTasksAvailable = false;
     destroyQuickTaskWindows();
     if (noticeWindow && !noticeWindow.isDestroyed()) {
@@ -1563,10 +1575,8 @@ function registerDesktopIpc() {
       startQuickCornerPolling();
       return;
     }
-    stopQuickCornerPolling();
-    hideQuickCorner({ animate: false });
-    hideQuickPanel();
-    rejectPendingQuickTaskRequests("登录状态已失效");
+    // A hidden panel keeps its task list and draft. Never reuse it across accounts.
+    destroyQuickTaskWindows();
   });
 
   ipcMain.handle("quick-task:open-panel", async (event) => {
@@ -2377,7 +2387,7 @@ app.whenReady().then(async () => {
     schedulePersistedInstallFailureNotice();
   }
 
-  app.on("activate", () => {
+  app.on("activate", (_event, hasVisibleWindows) => {
     if (isQuickTaskPreview) {
       if (quickTaskPreviewTarget === "corner") {
         void showQuickCorner(screen.getPrimaryDisplay(), { force: true });
@@ -2422,6 +2432,16 @@ app.whenReady().then(async () => {
     }
     if (!mainWindow || mainWindow.isDestroyed()) {
       void createWindow().then(() => startQuickCornerPolling());
+    } else if (
+      isMac &&
+      shouldMinimizeOnReopen(
+        mainWindow,
+        hasVisibleWindows,
+        app.isActive(),
+        mainWindowFocusedAt === null ? 0 : performance.now() - mainWindowFocusedAt,
+      )
+    ) {
+      mainWindow.minimize();
     } else {
       focusMainWindow();
     }

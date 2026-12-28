@@ -570,7 +570,32 @@ async function run(role, views) {
     return point;
   }
   async function checkWindowControls() {
-    await find("html[data-app-view] .desktop-titlebar__controls");
+    await find(".desktop-titlebar__controls");
+    const checkBounds = async () => {
+      assert.deepEqual(await js(`(() => {
+        const failures = [];
+        const buttons = document.querySelectorAll(".desktop-titlebar__controls button");
+        const drag = document.querySelector(".dusk-drag");
+        const box = drag?.getBoundingClientRect();
+        if (document.documentElement.hasAttribute("data-app-view") &&
+            (!drag || getComputedStyle(drag).webkitAppRegion !== "drag" || box.width < innerWidth / 2))
+          failures.push("missing drag handle");
+        for (const button of buttons) {
+          const { left, right, top, bottom } = button.getBoundingClientRect();
+          if (box && box.right > left + 0.01) failures.push(button.title + " overlaps native drag");
+          if (getComputedStyle(button).webkitAppRegion !== "no-drag" || !button.closest("[data-native-cursor]"))
+            failures.push(button.title + " cursor or drag");
+          for (const x of [left + 2, (left + right) / 2, right - 2]) {
+            for (const y of [top + 2, (top + bottom) / 2, bottom - 2]) {
+              if (document.elementFromPoint(x, y) !== button) failures.push(button.title + " target");
+            }
+          }
+        }
+        return failures;
+      })()`), [], role + " caption hit regions");
+    };
+    await checkBounds();
+    await js("window.frameCalls.length = 0");
     const actions = [
       ["最小化窗口", "minimize"],
       ["最大化窗口", "maximize"],
@@ -580,6 +605,7 @@ async function run(role, views) {
     for (const [index, [label, action]] of actions.entries()) {
       const selector = `.desktop-titlebar__controls button[aria-label="${label}"]`;
       await find(selector);
+      if (action === "restore") await checkBounds();
       const point = await hover(selector);
       assert(
         await js(`(() => {
@@ -682,6 +708,7 @@ async function run(role, views) {
       await find(".auth-page input[type=email]");
       await wc.capturePage();
       await shot("login");
+      if (winFrame) await checkWindowControls();
       await js(`for (const [type,val] of [["email","member@test.invalid"],["password","OfflineDemo12"]]){
         const el=document.querySelector('.auth-page input[type='+type+']');
         Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,val);
@@ -703,7 +730,7 @@ async function run(role, views) {
     if (winFrame) {
       await checkWindowControls();
       assert.deepEqual(errors, []);
-      console.log("PASS", role, "Windows frame controls (offline IPC)", appVersion);
+      console.log("PASS", role, "Windows frame controls (offline IPC)", appVersion, "DPR", await js("devicePixelRatio"));
       return;
     }
     if (role === "boss") {

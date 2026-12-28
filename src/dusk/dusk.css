@@ -13,7 +13,9 @@
   src: url("./assets/Geist-600.woff2");
   font-weight: 600 950;
 }
-html:not([data-surface]) {
+html:not([data-surface]),
+html[data-surface="quick-panel"],
+html[data-surface="quick-corner"] {
   --dusk-photo: url("./assets/backdrop.jpg");
   --dusk-opacity: 0.32;
   --line: 1px solid #ffffff16;
@@ -53,6 +55,8 @@ html:not([data-surface]) {
   font-family: Geist, "PingFang SC", "Microsoft YaHei UI", sans-serif;
   color-scheme: dark;
   color: var(--ink);
+}
+html:not([data-surface]) {
   background: #0e0e10;
 }
 html:not([data-surface]) body {
@@ -851,7 +855,12 @@ html[data-app-view] .desktop-titlebar:not(:has(.desktop-titlebar__controls)),
 html[data-app-view] .desktop-titlebar > :not(.desktop-titlebar__controls) {
   display: none;
 }
+/* Native drag regions ignore DOM stacking. Keep the entire caption strip clear. */
+html[data-app-view]:has(.desktop-titlebar__controls) {
+  --caption-button-width: 42px;
+}
 html[data-app-view] .desktop-titlebar:has(.desktop-titlebar__controls) {
+  -webkit-app-region: no-drag;
   position: fixed;
   inset: 0 0 auto auto;
   display: flex;
@@ -863,11 +872,15 @@ html[data-app-view] .desktop-titlebar:has(.desktop-titlebar__controls) {
 }
 html:not([data-surface]) .desktop-titlebar__controls,
 html:not([data-surface]) .desktop-titlebar__controls button {
+  -webkit-app-region: no-drag;
   border: 0;
   color: #ecedf0;
 }
+.desktop-titlebar__controls svg {
+  pointer-events: none;
+}
 html[data-app-view] .desktop-titlebar__controls button {
-  width: 42px;
+  width: var(--caption-button-width);
 }
 html:not([data-surface]) .desktop-titlebar__controls button:hover {
   background: #ffffff20;
@@ -883,7 +896,7 @@ html[data-app-view] body.desktop-runtime {
   position: fixed;
   top: 0;
   left: 0;
-  right: 0;
+  right: calc(3 * var(--caption-button-width, 0px));
   height: 22px;
   -webkit-app-region: drag;
   z-index: 68;
@@ -1893,22 +1906,27 @@ html[data-app-view] body .app-frame:has(.dusk-nav[data-menu="false"]) > .app-con
   font-size: 15px;
 }
 .lane-task--priority-p0,
+[data-quick-priority="p0"],
 .inspector-task--p0 {
   --priority: #ff837e;
 }
 .lane-task--priority-p1,
+[data-quick-priority="p1"],
 .inspector-task--p1 {
   --priority: #ffad68;
 }
 .lane-task--priority-p2,
+[data-quick-priority="p2"],
 .inspector-task--p2 {
   --priority: #eed272;
 }
 .lane-task--priority-p3,
+[data-quick-priority="p3"],
 .inspector-task--p3 {
   --priority: #85baff;
 }
 .lane-task--priority-p4,
+[data-quick-priority="p4"],
 .inspector-task--p4 {
   --priority: #bba4eb;
 }
