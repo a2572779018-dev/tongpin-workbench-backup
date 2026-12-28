@@ -20,6 +20,11 @@ interface DesktopSessionBridge {
   aiCli?: import("./features/tongpin-ai/cliTurn").CliBridge;
   computerUse?: import("../shared/computerUse").ComputerUseBridge;
   microphone?: import("../shared/aiVoice").MicrophoneBridge;
+  appearance?: {
+    load(id: string): Promise<Uint8Array | null | undefined>;
+    save(id: string, image: Uint8Array | null, importOnly?: boolean): Promise<boolean>;
+    color(id: string, rgb: number[] | null): Promise<void>;
+  };
   session: {
     load(): Promise<string | null>;
     save(payload: string): Promise<void>;

@@ -34,7 +34,7 @@ import {
 } from "lucide-react";
 import type { AppView } from "../components/AppShell";
 import type { User } from "../types";
-import { getWallpaper, setWallpaper } from "./wallpaper";
+import { getWallpaper, setWallpaper, wallpaperAccent } from "./wallpaper";
 
 type Item = { label: string; icon: LucideIcon; view: AppView };
 export type HomePanel = "home" | "overview" | "calendar";
@@ -61,7 +61,7 @@ type Props = {
   profile: () => void;
   logout: () => void;
 };
-const defaults = { rail: true, menu: true, glass: 68, motion: true };
+const defaults = { rail: true, menu: true, glass: 68, motion: true, follow: true };
 function stored(key: string) {
   try {
     const v = JSON.parse(localStorage.getItem(key) || "{}");
@@ -69,6 +69,7 @@ function stored(key: string) {
       rail: v.rail !== false,
       menu: v.menu !== false,
       motion: v.motion !== false,
+      follow: v.follow !== false,
       glass: Number.isFinite(v.glass) ? Math.min(90, Math.max(0, v.glass)) : 68,
     };
   } catch {
@@ -152,7 +153,8 @@ export function DuskNav({
   const [search, setSearch] = useState("");
   const [hover, highlight] = useState(-1);
   const [photo, setPhoto] = useState<Blob>();
-  const [busy, wait] = useState(false);
+  const [busy, wait] = useState(true);
+  const [accent, setAccent] = useState<number[] | null>(null);
   const [issue, warn] = useState("");
   const upload = useRef<HTMLInputElement>(null);
   const loadId = useRef(0);
@@ -177,11 +179,28 @@ export function DuskNav({
       .then((blob) => {
         if (seq === loadId.current) setPhoto(blob);
       })
-      .catch(() => warn("无法读取本机背景"));
+      .catch(() => {
+        if (seq === loadId.current) warn("无法读取本机背景");
+      })
+      .finally(() => { if (seq === loadId.current) wait(false); });
     return () => {
       loadId.current++;
     };
   }, [user.id]);
+  useEffect(() => {
+    if (busy) return;
+    let current = true;
+    async function applyIcon() {
+      const color = photo && prefs.follow ? await wallpaperAccent(photo) : null;
+      if (!current) return;
+      setAccent(color);
+      await window.tongpin?.appearance?.color(user.id, color);
+    }
+    void applyIcon().catch(() => {
+      if (current) warn("未能同步本机图标");
+    });
+    return () => { current = false; };
+  }, [photo, busy, prefs.follow, user.id]);
   useLayoutEffect(() => {
     const root = document.documentElement;
     const url = photo ? URL.createObjectURL(photo) : null;
@@ -288,7 +307,7 @@ export function DuskNav({
         <div className="dusk-strip" inert={!prefs.rail}>
           <nav aria-label="常用工具">
             <div className="dusk-mark">
-              <Mark />
+              <Mark accent={accent} />
             </div>
             {user.role !== "admin" && (
               <button title="通讯录" aria-label="通讯录" onClick={contacts}>
@@ -440,6 +459,17 @@ export function DuskNav({
             />
           </div>
           {issue && <p role="alert">{issue}</p>}
+          {photo && (
+            <button
+              className="dusk-switch"
+              role="switch"
+              aria-checked={prefs.follow}
+              onClick={() => set(p => ({ ...p, follow: !p.follow }))}
+            >
+              图标跟随背景
+              <i />
+            </button>
+          )}
           <label className="dusk-range">
             <span>
               玻璃透明度<output>{prefs.glass}%</output>

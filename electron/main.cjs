@@ -10,6 +10,7 @@ const {
   dialog,
   ipcMain,
   Menu,
+  nativeImage,
   net,
   powerMonitor,
   safeStorage,
@@ -19,6 +20,7 @@ const {
   systemPreferences,
   Tray,
 } = require("electron");
+const { createWallpaperStore, createIconSync } = require("./appearance.cjs");
 const { autoUpdater } = require("electron-updater");
 const {
   createUpdateInstallCoordinator,
@@ -1721,6 +1723,24 @@ function registerDesktopIpc() {
     downloadsPath: () => app.getPath("downloads"),
   }));
 
+  const account = async () => (await readSecureSession())?.session?.user?.id;
+  const wallpapers = createWallpaperStore(app.getPath("userData"), account, nativeImage);
+  const changeIcon = createIconSync({app, shell, nativeImage,
+    currentWindow: () => mainWindow, currentTray: () => windowsTray});
+  ipcMain.handle("appearance:load", (event, id) => {
+    assertMainRendererEvent(event);
+    return wallpapers.load(id);
+  });
+  ipcMain.handle("appearance:save", (event, id, image, importOnly) => {
+    assertMainRendererEvent(event);
+    return wallpapers.save(id, image, importOnly === true);
+  });
+  ipcMain.handle("appearance:color", async (event, id, rgb) => {
+    assertMainRendererEvent(event);
+    if (!id || id !== await account()) return;
+    return changeIcon(rgb);
+  });
+
   ipcMain.handle("session:load", async (event) => {
     assertMainRendererEvent(event);
     return (await readSecureSession())?.payload ?? null;
@@ -1869,6 +1889,7 @@ function registerDesktopIpc() {
     } catch (error) {
       if (!error || error.code !== "ENOENT") throw error;
     }
+    void changeIcon(null).catch(() => {});
   });
 
   ipcMain.handle("credentials:list", async (event) => {

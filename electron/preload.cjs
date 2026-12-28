@@ -46,6 +46,11 @@ contextBridge.exposeInMainWorld("tongpin", {
     request: () => ipcRenderer.invoke("microphone:request"),
     openSettings: () => ipcRenderer.invoke("microphone:open-settings"),
   }),
+  appearance: Object.freeze({
+    load: (id) => ipcRenderer.invoke("appearance:load", id),
+    save: (id, image, importOnly) => ipcRenderer.invoke("appearance:save", id, image, importOnly),
+    color: (id, rgb) => ipcRenderer.invoke("appearance:color", id, rgb),
+  }),
   session: {
     load: () => ipcRenderer.invoke("session:load"),
     save: (payload) => ipcRenderer.invoke("session:save", payload),

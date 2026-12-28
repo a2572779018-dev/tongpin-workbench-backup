@@ -1,7 +1,7 @@
 // Run via node_modules/.bin/electron scripts/dusk-real/check.cjs after vite build.
 // Add --win-frame for a focused check of the Windows controls using offline IPC.
 // Test-only HTML outside dist; never attach to a user's profile, preload or API.
-const { app, BrowserWindow, session } = require("electron");
+const { app, BrowserWindow, session, ipcMain, nativeImage } = require("electron");
 const fs = require("node:fs"),
   path = require("node:path"),
   assert = require("node:assert/strict");
@@ -14,6 +14,25 @@ fs.mkdirSync(out, { recursive: true });
 const tmp = fs.mkdtempSync(path.join(out, "smoke-"));
 app.setPath("userData", tmp);
 app.dock?.hide();
+// Use an isolated bridge for the migration from a browser-only profile to desktop.
+const {createWallpaperStore, tintIcon, encodeIco} = require("../../electron/appearance.cjs");
+const testAccount = "11111111-1111-4111-8111-111111111111";
+const wallpapers = createWallpaperStore(tmp, async () => testAccount, nativeImage);
+const testPreload = path.join(tmp, "check-preload.cjs");
+fs.writeFileSync(testPreload, `
+  const {contextBridge, ipcRenderer} = require("electron");
+  contextBridge.exposeInMainWorld("testAppearance", {
+    load: (id) => ipcRenderer.invoke("test-wallpaper:load", id),
+    save: (id, data, importOnly) => ipcRenderer.invoke("test-wallpaper:save", id, data, importOnly),
+    color: (id, rgb) => ipcRenderer.invoke("test-wallpaper:color", id, rgb),
+  });`);
+ipcMain.handle("test-wallpaper:load", (_, id) => wallpapers.load(id));
+ipcMain.handle("test-wallpaper:save", (_, id, data, importOnly) => wallpapers.save(id, data, importOnly));
+let lastColor;
+ipcMain.handle("test-wallpaper:color", (_, id, rgb) => {
+  assert.equal(id, testAccount);
+  lastColor = rgb;
+});
 const wait = (n) => new Promise((r) => setTimeout(r, n));
 function fixture(role, dashboard, version, platform) {
   console.error = (...a) =>
@@ -129,6 +148,7 @@ function fixture(role, dashboard, version, platform) {
     onDesktopNoticeDismiss: subscribe,
     onUpdaterStatus: subscribe,
   };
+  if (sessionStorage.withAppearance) window.tongpin.appearance = window.testAppearance;
   if (platform === "win32") {
     let maximized = false;
     const listeners = new Set();
@@ -421,6 +441,7 @@ async function run(role, views) {
     show: false,
     webPreferences: {
       partition,
+      preload: testPreload,
       sandbox: true,
       contextIsolation: true,
       nodeIntegration: false,
@@ -713,7 +734,11 @@ async function run(role, views) {
         assert(await js("!document.querySelector('.focus-widget button')"));
       };
       await verifyShift("09:59:59", "距上班 00:00:01");
-      await verifyShift("10:00:00", "距午休 02:30:00");
+      await verifyShift("10:00:00", "距午休 02:00:00");
+      await verifyShift("11:22:40", "距午休 00:37:20");
+      await shot("shift");
+      await verifyShift("12:00:00", "午休剩余 01:30:00");
+      await verifyShift("13:00:00", "午休剩余 00:30:00");
       await verifyShift("12:30:00", "午休剩余 01:00:00");
       await shot("lunch");
       await verifyShift("13:30:00", "距下班 05:30:00");
@@ -747,14 +772,14 @@ async function run(role, views) {
       await escape();
       assert.equal(await js("document.querySelectorAll('.focus-widget').length"), 1);
       await find(".lane-task[data-task-id='task-0']");
-      await js(`void (window.fireTask=(event,selector)=>{
+      await js(`void (window.fireTask=(event,selector,clientY=0)=>{
          if(event==="dragstart")window.dragData=new DataTransfer();
-         document.querySelector(selector).dispatchEvent(new DragEvent(event,{bubbles:true,cancelable:true,dataTransfer:window.dragData}));
+         document.querySelector(selector).dispatchEvent(new DragEvent(event,{clientY,bubbles:true,cancelable:true,dataTransfer:window.dragData}));
       })`);
       const fromCard = '.lane-task[data-task-id="task-0"]',
         dest = '.status-lane[data-status="todo"]';
-      const drag = async (event, selector) => {
-        await js("fireTask(" + JSON.stringify(event) + "," + JSON.stringify(selector) + ")");
+      const drag = async (event, selector, y = 0) => {
+        await js("fireTask(" + JSON.stringify(event) + "," + JSON.stringify(selector) + "," + y + ")");
         await wait(65);
       };
       const writeCount = () => js("window.offlineCalls.filter(x=>x==='/tasks/task-0').length");
@@ -787,7 +812,37 @@ async function run(role, views) {
       assert.equal(await writeCount(), 3);
       await wait(360);
       await checkRows();
-      console.log("PASS timer, week/month, drag cancel/drop/restore/rollback");
+      const cardFor = id => '.lane-task[data-task-id="' + id + '"]';
+      const ids = () => js(`[...document.querySelectorAll('${dest} .lane-task[data-task-id]')].map(el=>el.dataset.taskId)`);
+      const initial = await ids();
+      const reorder = async (id, reference, fraction, lane = dest) => {
+        const source = cardFor(id);
+        const y = await js(`(()=>{const r=${q(cardFor(reference))}.getBoundingClientRect();return Math.round(r.top+r.height*${fraction})})()`);
+        await drag("dragstart", source);
+        await drag("dragover", lane, y);
+        const slot = await js("document.querySelector('.task-slot').offsetTop");
+        await drag("drop", lane, y);
+        await find(lane + " " + source);
+        assert.equal(await js(q(source) + ".offsetTop"),slot);
+      };
+      const doingLane = '.status-lane[data-status="doing"]';
+      await reorder("more-4", "more-0", .85, doingLane);
+      await find(doingLane + " " + cardFor("more-0") + " + " + cardFor("more-4"));
+      await reorder("more-4", "task-1", .85);
+      assert.deepEqual(await ids(), initial);
+      assert.equal(await js("window.offlineCalls.filter(x=>x==='/tasks/more-4').length"), 2);
+      await reorder("more-5","more-1",.2);
+      const swapped = await ids();
+      assert.equal(swapped.indexOf("more-5")+1,swapped.indexOf("more-1"));
+      await reorder("more-5","more-1",.8);
+      assert.deepEqual(await ids(), initial);
+      await reorder("more-5","more-3",.1);
+      assert.deepEqual(await ids(), swapped);
+      assert.equal(await js("window.offlineCalls.filter(x=>x==='/tasks/more-5').length"),0);
+      await js("window.dispatchEvent(new Event('tongpin:task-sync'))");
+      await wait(320);
+      assert.deepEqual(await ids(), swapped);
+      console.log("PASS timer, week/month, drag cancel/drop/restore/rollback, same-lane order, priority bounds and refresh");
       const resumeWide = await holdRequest("/tasks", ".dusk-step", ".lane-task-skeleton", "wide-loading");
       await checkRows(".lane-task-skeleton");
       await resumeWide();
@@ -801,7 +856,20 @@ async function run(role, views) {
       await click(".dusk-toggles button:last-child");
       await wait(550);
       await hover(".lane-task__copy");
-      await find(".dusk-button-glow");
+      await find(".dusk-button-glow.on-task");
+      await wait(310);
+      const toTodo = await hover(".status-lane[data-status=todo] .lane-task__copy");
+      assert(await js(`document.querySelector(".dusk-button-glow.on-task").getAnimations().some(a=>a.effect.getKeyframes()[0].transform.includes("translate"))`));
+      const pointer = () => js(`parseFloat(document.querySelector(".dusk-button-glow").style.getPropertyValue("--pointer-x"))`);
+      const x0 = await pointer();
+      wc.sendInputEvent({type:"mouseMove", x:toTodo.x+30, y:toTodo.y});
+      await wait(80);
+      assert(Math.abs((await pointer()) - x0 - 30) < 2);
+      await js("document.querySelector('.app-content').dispatchEvent(new Event('scroll'))");
+      await until("!document.querySelector('.dusk-button-glow')");
+      wc.sendInputEvent({type:"mouseMove", x:toTodo.x+20, y:toTodo.y});
+      await find(".dusk-button-glow.on-task");
+      console.log("PASS horizontal glow across lanes, within a card and after scrolling");
       await hover(".compact-calendar__trigger");
       await wait(300);
       await shot("hover");
@@ -915,6 +983,11 @@ async function run(role, views) {
         `(async()=>{const c=document.createElement('canvas');c.width=480;c.height=640;const ctx=c.getContext('2d'),g=ctx.createLinearGradient(0,0,0,640);g.addColorStop(0,'#86b7ac');g.addColorStop(1,'#1b1f44');ctx.fillStyle=g;ctx.fillRect(0,0,480,640);const b=await new Promise(r=>c.toBlob(r)),d=new DataTransfer();d.items.add(new File([b],'dusk.png',{type:'image/png'}));const el=document.querySelector('dialog.dusk-dialog input[type=file]');el.files=d.files;el.dispatchEvent(new Event('change',{bubbles:true}));})()`,
       );
       await until("document.documentElement.dataset.photo==='yes'");
+      await find(".dusk-mark .mark linearGradient");
+      await click("dialog.dusk-dialog .dusk-switch");
+      await until("!document.querySelector('.dusk-mark .mark linearGradient')");
+      await click("dialog.dusk-dialog .dusk-switch");
+      await find(".dusk-mark .mark linearGradient");
       await wait(450);
       await shot("settings");
       await hover("dialog.dusk-dialog .dusk-switch");
@@ -927,9 +1000,28 @@ async function run(role, views) {
       await until("document.documentElement.dataset.motion==='on'");
       await escape();
       await shot("custom");
-      await js("sessionStorage.longBoard='yes'");
+      await js("sessionStorage.longBoard='yes';sessionStorage.withAppearance='yes'");
       await w.loadFile(file);
       await until("document.documentElement.dataset.photo==='yes'");
+      await find(".dusk-mark .mark linearGradient");
+      assert((await wallpapers.load(testAccount)).length > 100);
+      assert.equal(lastColor.length,3);
+      assert(lastColor[2]>lastColor[0]);
+      const icon = nativeImage.createFromPath(path.join(root, "build", "icon.png"));
+      const tinted = tintIcon(nativeImage, icon, lastColor);
+      assert(!tinted.isEmpty());
+      assert(!icon.toPNG().equals(tinted.toPNG()));
+      fs.writeFileSync(path.join(out, "test-appearance.png"), tinted.resize({width:160}).toPNG());
+      const ico = encodeIco(tinted);
+      assert.equal(ico.readUInt16LE(4), 10);
+      for (let i=0; i<10; i++) {
+        const entry = 6 + i*16;
+        const offset = ico.readUInt32LE(entry+12);
+        const image = nativeImage.createFromBuffer(ico.subarray(offset,offset+ico.readUInt32LE(entry+8)));
+        assert.equal(image.getSize().width,ico[entry]||256);
+      }
+      await w.loadFile(file);
+      await find(".dusk-mark .mark linearGradient");
       await click(".dusk-gear");
       await until(slider);
       assert.equal(await js(slider + ".value"), "37");
@@ -941,6 +1033,8 @@ async function run(role, views) {
       await checkRows();
       await checkBacklog("compact");
       assert((await js("document.querySelectorAll('.lane-task').length")) >= 42);
+      assert.deepEqual(await ids(),swapped);
+      console.log("PASS persisted order and adaptive mark after reload");
       assert(
         await js(
           `[...document.querySelectorAll(".lane-task__copy small")].every(el=>el.offsetHeight<=40 && el.offsetHeight>0)`,
@@ -966,6 +1060,19 @@ async function run(role, views) {
       await checkRows();
       await shot("small-past");
       w.setContentSize(1160, 900);
+      await click(".dusk-gear");
+      await click("dialog [aria-label='恢复默认背景']");
+      await until("!document.documentElement.dataset.photo");
+      await until("!document.querySelector('.dusk-mark .mark linearGradient')");
+      assert.equal(await wallpapers.load(testAccount),null);
+      await w.loadFile(file);
+      await find(".dusk-gear");
+      await click(".dusk-gear");
+      await find("dialog .dusk-sample button:enabled");
+      assert(!(await js("document.documentElement.dataset.photo")));
+      assert.equal(lastColor, null);
+      await escape();
+      console.log("PASS wallpaper import, profile restore, reset, native image tint and ten ICO sizes");
     }
     const selectors = {
       home: ".lane-task",

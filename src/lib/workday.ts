@@ -1,5 +1,5 @@
 const WORK_START = 10 * 3600;
-const BREAK_START = 12 * 3600 + 30 * 60;
+const BREAK_START = 12 * 3600;
 export const WORK_RESUME = 13 * 3600 + 30 * 60;
 const WORK_END = 19 * 3600;
 const BEIJING_OFFSET_MS = 8 * 60 * 60 * 1000;

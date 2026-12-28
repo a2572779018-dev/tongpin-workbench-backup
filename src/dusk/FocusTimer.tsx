@@ -63,7 +63,7 @@ export function FocusTimer() {
   return (
     <div className="focus-widget" data-running={running} role="timer"
       aria-label={running ? label + " " + time : label}
-      title="北京时间 · 10:00–12:30 / 13:30–19:00">
+      title="北京时间 · 10:00–12:00 / 13:30–19:00">
       <Glass key={label} fraction={fraction} running={running} />
       <span>{label}{running && <DotClock time={time} />}</span>
     </div>

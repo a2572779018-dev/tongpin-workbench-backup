@@ -24,7 +24,7 @@ export function liftCard(event: DragEvent<HTMLElement>) {
 }
 
 // Measure the final grid slots, not a card's in-flight transform or the scrolled viewport.
-export function useLaneMotion(date: string, tasks: Task[], target: TaskStatus | null, source: string) {
+export function useLaneMotion(date: string, tasks: Task[], target: TaskStatus | null, source: string, slot: number) {
   const board = useRef<HTMLDivElement>(null);
   const last = useRef(new Map<string, number>());
   const previous = useRef({ date, source });
@@ -49,6 +49,6 @@ export function useLaneMotion(date: string, tasks: Task[], target: TaskStatus | 
     });
     last.current = next;
     previous.current = { date, source };
-  }, [date, tasks, target, source]);
+  }, [date, tasks, target, source, slot]);
   return board;
 }

@@ -1,6 +1,7 @@
 import { Greeting, useOfficeClock } from "../dusk/OfficeClock";
 import { DatePicker } from "../dusk/DatePicker";
 import { FocusTimer } from "../dusk/FocusTimer";
+import { laneItems, laneOrderKey, placeCard, pointerSlot, PRIORITY_RANK, readLaneOrder, type LaneOrder } from "../dusk/laneOrder";
 import { liftCard, useLaneMotion } from "../dusk/taskMotion";
 import { DuskContext, Sheet } from "../dusk/DuskNav";
 import { DuskTasks } from "../dusk/Workspace";
@@ -67,14 +68,6 @@ interface DailySummary {
 }
 
 type TaskCreateScope = "day" | "rest_of_week";
-
-const PRIORITY_RANK: Record<TaskPriority, number> = {
-  p0: 0,
-  p1: 1,
-  p2: 2,
-  p3: 3,
-  p4: 4,
-};
 
 const TASK_PRIORITY_OPTIONS: TaskPriority[] = ["p0", "p1", "p2", "p3", "p4"];
 
@@ -429,7 +422,7 @@ export function MemberHome({ layout }: { layout: HomeLayout }) {
           ),
         );
       }
-      await loadSummary();
+      void loadSummary();
       return result.task;
     } catch (caught) {
       if (alive.current) {
@@ -443,7 +436,7 @@ export function MemberHome({ layout }: { layout: HomeLayout }) {
 
   async function moveTask(taskId: string, status: TaskStatus) {
     const previousTask = tasks.find((task) => task.id === taskId);
-    if (!previousTask || previousTask.status === status) return;
+    if (!previousTask || previousTask.status === status) return false;
     setTasks((current) =>
       sortTasks(
         current.map((task) =>
@@ -461,6 +454,7 @@ export function MemberHome({ layout }: { layout: HomeLayout }) {
         ),
       );
     }
+    return updated?.status === status && updated.date === selectedDate;
   }
 
   async function deleteTask(taskId: string) {
@@ -1267,36 +1261,53 @@ function LaneTaskBoard({
   backlog: ReactNode;
   pastSyncBar: ReactNode;
   onSelectedDateChange: (date: string) => void;
-  onMoveTask: (taskId: string, status: TaskStatus) => Promise<void>;
+  onMoveTask: (taskId: string, status: TaskStatus) => Promise<boolean>;
   onEditTask: (task: Task) => void;
   onDeleteTask: (taskId: string) => Promise<void>;
   onTogglePastSync: (taskId: string) => void;
   onSyncPastTasks: (taskIds?: string[]) => Promise<void>;
 }) {
   const [draggingTaskId, setDraggingTaskId] = useState("");
-  const [dragOverStatus, setDragOverStatus] = useState<TaskStatus | null>(null);
+  const [drop, setDrop] = useState<{status: TaskStatus; slot: number} | null>(null);
   const [movingTaskId, setMovingTaskId] = useState("");
+  const { notify } = useNoticeCenter();
+  const orderKey = laneOrderKey(accountId, selectedDate);
+  const [revision, refreshOrder] = useState(0);
+  const saved = useMemo(() => readLaneOrder(orderKey), [orderKey, revision]);
+  const [preview, setPreview] = useState<{key: string; order: LaneOrder} | null>(null);
+  const order = preview?.key === orderKey ? preview.order : saved;
   const source = tasks.find((task) => task.id === draggingTaskId);
-  const target = source && source.status !== dragOverStatus ? dragOverStatus : null;
-  const boardRef = useLaneMotion(selectedDate, tasks, target, draggingTaskId);
-  const slot = target && source
-    ? sortTasks(tasks.map((task) => task === source ? { ...task, status: target } : task))
-        .filter((task) => task.status === target)
-        .findIndex((task) => task.id === source.id)
-    : -1;
+  const target = source && drop ? drop.status : null;
+  const slot = drop?.slot ?? -1;
+  const boardRef = useLaneMotion(selectedDate, tasks, target, draggingTaskId, slot);
 
   function endDrag() {
     setDraggingTaskId("");
-    setDragOverStatus(null);
+    setDrop(null);
   }
 
-  useEffect(endDrag, [selectedDate]);
+  useEffect(endDrag, [orderKey]);
 
-  async function moveTask(taskId: string, status: TaskStatus) {
+  async function moveTask(taskId: string, status: TaskStatus, next?: LaneOrder) {
     if (!taskId || movingTaskId) return;
+    const reorderOnly = source?.id === taskId && source.status === status;
+    if (reorderOnly && next === order) return;
+    if (next) setPreview({key: orderKey, order: next});
     setMovingTaskId(taskId);
     try {
-      await onMoveTask(taskId, status);
+      if (!reorderOnly && !await onMoveTask(taskId, status)) {
+        setPreview(null);
+        return;
+      }
+      if (next) {
+        try {
+          localStorage.setItem(orderKey, JSON.stringify(next));
+          refreshOrder(value => value + 1);
+          setPreview(null);
+        } catch {
+          notify({ title: "任务顺序未保存", body: "请检查本机可用空间", tone: "warning" });
+        }
+      }
     } finally {
       setMovingTaskId("");
     }
@@ -1327,7 +1338,7 @@ function LaneTaskBoard({
 
       <div ref={boardRef} className="status-lanes" data-testid="status-lanes" aria-busy={loading}>
         {LANE_COLUMNS.map((column) => {
-          const items = tasks.filter((task) => task.status === column.status);
+          const items = laneItems(tasks, column.status, order);
           const isDropTarget = target === column.status;
           return (
             <section
@@ -1344,7 +1355,8 @@ function LaneTaskBoard({
                 if (!source || movingTaskId || loading || listUnavailable) return;
                 event.preventDefault();
                 event.dataTransfer.dropEffect = "move";
-                setDragOverStatus(column.status);
+                const index = pointerSlot(event.currentTarget, event.clientY, items, source);
+                if (target !== column.status || slot !== index) setDrop({status: column.status, slot: index});
               }}
               onDragLeave={(event) => {
                 if (
@@ -1352,15 +1364,16 @@ function LaneTaskBoard({
                     event.relatedTarget as Node | null,
                   )
                 ) {
-                  setDragOverStatus(null);
+                  setDrop(null);
                 }
               }}
               onDrop={(event) => {
                 event.preventDefault();
                 endDrag();
-                if (source && !loading && !listUnavailable && source.status !== column.status &&
+                if (source && !loading && !movingTaskId && !listUnavailable &&
                     event.dataTransfer.getData("text/plain") === source.id) {
-                  void moveTask(source.id, column.status);
+                  const index = pointerSlot(event.currentTarget, event.clientY, items, source);
+                  void moveTask(source.id, column.status, placeCard(order, items, source, column.status, index));
                 }
               }}
             >
