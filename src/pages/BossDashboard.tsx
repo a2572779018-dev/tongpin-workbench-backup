@@ -924,6 +924,7 @@ const AUDIT_FIELD_LABEL: Record<TaskAuditChange["field"], string> = {
   date: "任务日期",
   priority: "优先级",
   status: "状态",
+  plan: "排期",
 };
 
 const TASK_STATUS_COPY: Record<Task["status"], string> = {

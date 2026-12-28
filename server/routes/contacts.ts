@@ -234,7 +234,7 @@ export function createContactsRouter(
     }
   });
 
-  router.post("/:contactId/messages", async (request, response, next) => {
+  router.post(["/:contactId/messages","/:contactId/report"], async (request, response, next) => {
     try {
       const contactId = userIdSchema.parse(request.params.contactId);
       const { body, mode } = messageSchema.parse(request.body);
@@ -257,6 +257,22 @@ export function createContactsRouter(
         if (!hasContact || !recipient || !sender) {
           throw new ApiError(404, "CONTACT_NOT_FOUND", "请先添加该联系人");
         }
+        if (/\/report\/?$/i.test(request.path)) {
+          if (
+            sender.role !== "member" ||
+            sender.status !== "active" ||
+            recipient.role !== "boss" ||
+            mode !== "normal"
+          )
+            throw new ApiError(403, "REPORT_RECIPIENT", "只能向老板发送工作汇报");
+          if (
+            database.directMessages.some(
+              (m) => m.senderId === senderId && m.recipientId === contactId && m.body === body && m.mode === "normal",
+            )
+          )
+            throw new ApiError(409, "REPORT_DUPLICATE", "此汇报已发送，请查看通讯录");
+        }
+
         const now = new Date().toISOString();
         const message: DirectMessage = {
           id: randomUUID(),

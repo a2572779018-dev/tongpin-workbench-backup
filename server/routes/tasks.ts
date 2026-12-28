@@ -1,3 +1,5 @@
+import { canStop,personalReport,personalHistory } from "../planning";
+import { createSchedule,dayKey,parsePlan,queryRange,searchPage,searchParams } from "../../shared/planning";
 import { randomUUID } from "node:crypto";
 import { Router, type NextFunction, type Request, type Response } from "express";
 import { z } from "zod";
@@ -9,10 +11,10 @@ import { classifyTaskCarryover, completedCarryoverCopies, dayCarryoverStatus, in
 import { toPublicUser, type Task, type DatabaseShape } from "../types";
 import type { RealtimeHub } from "./boss";
 
+function invalid(message:string):never {throw new ApiError(400,"VALIDATION_ERROR",message);}
 const dateSchema = z
   .string()
-  .regex(/^\d{4}-\d{2}-\d{2}$/)
-  .refine((value) => !Number.isNaN(Date.parse(`${value}T00:00:00Z`)));
+  .refine(dayKey);
 
 const taskFields = {
   title: z.string().trim().min(1).max(120),
@@ -45,6 +47,83 @@ export function createTasksRouter(
 ): Router {
   const router = Router();
   router.use(requireAuth);
+  router.get("/search", async (req, res, next) => {
+    try {
+      const args = searchParams(req.query.q, req.query.offset ?? 0);
+      if (!args) invalid("请输入 1–120 个字");
+      const owner = req.currentUser!.id,
+        term = args.term.toLowerCase();
+      const page = await store.read((db) =>
+        searchPage(
+          db.tasks
+            .filter(
+              (t) =>
+                t.userId === owner &&
+                (t.title.toLowerCase().includes(term) || t.details.toLowerCase().includes(term)),
+            )
+            .sort((a, b) => b.date.localeCompare(a.date) || a.id.localeCompare(b.id))
+            .slice(args.skip, args.skip + 26),
+          args.skip,
+        ),
+      );
+      res.json(page);
+    } catch (error) {
+      next(error);
+    }
+  });
+  router.get(["/plan", "/report"], async (req, res, next) => {
+    try {
+      const range = queryRange(req.query.from, req.query.to);
+      if (!range) invalid("日期范围无效");
+      const userId = req.currentUser!.id;
+      const data = await store.read((db) => {
+        const own = db.tasks.filter((t) => t.userId === userId);
+        if (req.path === "/report")
+          return personalReport(userId, own, db.taskAuditEvents, range.from, range.to);
+        return { tasks: own.filter((t) => t.date >= range.from && t.date <= range.to) };
+      });
+      res.json(data);
+    } catch (error) {
+      next(error);
+    }
+  });
+  router.get("/:taskId/history", async (req, res, next) => {
+    try {
+      const owner = req.currentUser!.id,
+        id = req.params.taskId;
+      res.json(
+        await store.read((db) => {
+          const index = carryoverIndex(db, owner);
+          if (!index.own.some((t) => t.id === id)) throw new ApiError(404, "TASK_NOT_FOUND", "未找到任务");
+          return personalHistory(index, id, db.taskAuditEvents);
+        }),
+      );
+    } catch (error) {
+      next(error);
+    }
+  });
+  router.post("/series/:id/stop", async (req, res, next) => {
+    try {
+      const owner = req.currentUser!.id,
+        today = businessDateKey(),
+        id = z.string().uuid().parse(req.params.id);
+      const removed = await store.mutate((db) => {
+        const tasks = db.tasks.filter((t) => t.userId === owner && canStop(t, id, today));
+        const ids = new Set(tasks.map((t) => t.id));
+        db.tasks = db.tasks.filter((t) => !ids.has(t.id));
+        for (const t of tasks) appendTaskAudit(db, t, owner, "deleted");
+        for (const t of db.tasks) if (t.userId === owner && t.series?.id === id) delete t.series;
+        return tasks;
+      });
+      realtime.pushUser(owner, "task:batch-changed", {
+        tasks: [],
+        dates: [...new Set([today, ...removed.map((t) => t.date)])],
+      });
+      res.json({ count: removed.length });
+    } catch (error) {
+      next(error);
+    }
+  });
 
   router.post("/reconcile-carryover", async (request, response, next) => {
     try {
@@ -228,6 +307,8 @@ export function createTasksRouter(
           }
           const task: Task = {
             ...source,
+            series:undefined,
+            ...(source.plan?{plan:{...source.plan,start:null}}:{}),
             id: randomUUID(),
             date: targetDate,
             status: "todo",
@@ -353,6 +434,8 @@ export function createTasksRouter(
           }
           const task: Task = {
             ...source,
+            series:undefined,
+            ...(source.plan?{plan:{...source.plan,start:null}}:{}),
             id: randomUUID(),
             date: targetDate,
             status: "todo",
@@ -469,24 +552,35 @@ export function createTasksRouter(
     void markAssignmentReceipt(request, response, next, "viewed"),
   );
 
-  router.post("/", async (request, response, next) => {
+  router.post(["/", "/plan"], async (request, response, next) => {
     try {
       const body = taskCreateSchema.parse(request.body);
       if (body.date < businessDateKey()) {
-        throw new ApiError(
-          400,
-          "PAST_TASK_CREATE_FORBIDDEN",
-          "往日待办不能新增，请勾选未完成任务同步到今天",
-        );
+        throw new ApiError(400, "PAST_TASK_CREATE_FORBIDDEN", "往日待办不能新增，请勾选未完成任务同步到今天");
       }
       const now = new Date().toISOString();
-      const dates = taskDatesForScope(body.date, body.scope);
+      const schedule = createSchedule(body, request.body.repeat, invalid);
+      const plan = parsePlan(request.body.plan, invalid);
+      const series = schedule ? { ...schedule.repeat, id: schedule.key ?? randomUUID() } : undefined;
+      const dates = schedule?.dates ?? taskDatesForScope(body.date, body.scope);
       const tasks = await store.mutate((database) => {
+        if (
+          schedule?.key &&
+          database.taskAuditEvents.some(
+            (e) =>
+              e.userId === request.currentUser!.id &&
+              e.action === "created" &&
+              e.snapshot?.series?.id === schedule.key,
+          )
+        )
+          throw new ApiError(409, "SERIES_EXISTS", "此周期任务已创建，请查看周计划");
         const createdTasks: Task[] = [];
         for (const date of dates) {
           const created: Task = {
             id: randomUUID(),
             userId: request.currentUser!.id,
+            ...(plan ? { plan } : {}),
+            ...(series ? { series } : {}),
             title: body.title,
             details: body.details,
             date,
@@ -503,21 +597,14 @@ export function createTasksRouter(
             updatedAt: now,
           };
           database.tasks.push(created);
-          appendTaskAudit(
-            database,
-            created,
-            request.currentUser!.id,
-            "created",
-            [],
-            now,
-          );
+          appendTaskAudit(database, created, request.currentUser!.id, "created", [], now);
           createdTasks.push(created);
         }
         return createdTasks;
       });
-      if (body.scope === "rest_of_week") {
+      if (schedule || body.scope === "rest_of_week") {
         realtime.pushUser(request.currentUser!.id, "task:batch-changed", {
-          tasks,
+          tasks: schedule ? [] : tasks,
           dates,
         });
       } else {
@@ -535,6 +622,7 @@ export function createTasksRouter(
     try {
       const body = z
         .object({
+          plan:z.unknown().optional().transform(v=>parsePlan(v,invalid)),
           title: taskFields.title.optional(),
           details: z.string().trim().max(1000).optional(),
           date: dateSchema.optional(),
@@ -578,6 +666,7 @@ export function createTasksRouter(
         const before = structuredClone(target);
         const previousStatus = target.status;
         Object.assign(target, body);
+        if(body.plan===undefined && before.plan) target.plan=before.plan;
         const now = new Date().toISOString();
         if (body.status === "done" && previousStatus !== "done") {
           target.completedAt = now;

@@ -1,10 +1,11 @@
+import { WorkReport } from "./WorkReport";
 import { Greeting } from "./OfficeClock";
 import { useContext, useLayoutEffect, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import {
   LayoutDashboard,
   Folder,
-  CalendarDays,
+  CalendarDays, CalendarRange, FileText,
   Plus,
   ChevronLeft,
   ChevronRight,
@@ -96,6 +97,7 @@ export function DuskTasks({
   backlog,
 }: Props) {
   const { panel, select } = useContext(DuskContext);
+  const [report, showReport] = useState(false);
   const [header, head] = useState<HTMLElement | null>(null);
   const [side, mount] = useState<HTMLElement | null>(null);
   useLayoutEffect(() => {
@@ -110,7 +112,7 @@ export function DuskTasks({
   );
   const overview = panel === "overview",
     calendar = panel === "calendar";
-  const Icon = overview ? LayoutDashboard : calendar ? CalendarDays : Folder;
+  const Icon = panel==="planner"?CalendarRange:overview ? LayoutDashboard : calendar ? CalendarDays : Folder;
   const current = fromDateKey(date);
   const entries = overview
     ? [...tasks].sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt)).slice(0, 6)
@@ -118,7 +120,7 @@ export function DuskTasks({
   const left = tasks.filter((t) => t.status !== "done").length;
   const shift = (n: number) => change(toDateKey(addDays(current, n)));
   const when = current.toLocaleDateString("zh-CN", { month: "long", day: "numeric", weekday: "long" });
-  const caption = overview ? "工作概览" : calendar ? "工作日历" : "我的任务";
+  const caption = panel==="planner"?"同频周计划":overview ? "工作概览" : calendar ? "工作日历" : "我的任务";
   return (
     <>
       {header &&
@@ -128,13 +130,15 @@ export function DuskTasks({
               <Icon />
               {caption}
             </div>
-            <button type="button" className="new" onClick={create}>
+            {user.role==="member"&&<button type="button" className="tp-report-open" aria-label="工作汇报" title="日报与周报" onClick={()=>showReport(true)}><FileText size={17}/><span>工作汇报</span></button>}
+            <button type="button" className="new" onClick={()=>create()}>
               <Plus />
               新建任务
             </button>
           </>,
           header,
         )}
+      {report&&<WorkReport user={user} today={today} close={()=>showReport(false)}/>}
       {side && countdown && createPortal(countdown, side)}
       {(overview || calendar) && (
         <article className="dusk-overview" key={panel}>

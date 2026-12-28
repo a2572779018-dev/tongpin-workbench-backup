@@ -75,7 +75,7 @@ export function indexTaskCarryover<T extends CarryoverRef>(tasks: T[], deleted: 
       || (task.createdAt ?? "").localeCompare(previous.createdAt ?? "") || task.id.localeCompare(previous.id) : 1;
     if (order > 0) latest.set(root, task);
   }
-  return { own, rootOf, latest, userId, isCurrent, completions };
+  return { own, links, rootOf, latest, userId, isCurrent, completions };
 }
 
 /** Repair only today's obsolete continuation copies; never delete history or

@@ -1,3 +1,4 @@
+import { TaskSearch } from "./TaskTools";
 import { Mark } from "./Mark";
 import { bindButtonGlow } from "./buttonGlow";
 import {
@@ -15,7 +16,7 @@ import {
   LayoutDashboard,
   Folder,
   MessageCircle,
-  CalendarDays,
+  CalendarDays, CalendarRange,
   Layers,
   ChartPie,
   ChevronsUpDown,
@@ -33,16 +34,18 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import type { AppView } from "../components/AppShell";
-import type { User } from "../types";
+import type { User, Task } from "../types";
 import { getWallpaper, setWallpaper, wallpaperAccent } from "./wallpaper";
 
 type Item = { label: string; icon: LucideIcon; view: AppView };
-export type HomePanel = "home" | "overview" | "calendar";
+export type HomePanel = "home" | "overview" | "calendar" | "planner";
 export type AssignmentLink = { taskId: string; date: string; accountId: string };
 export const DuskContext = createContext<{
   panel: HomePanel;
   select: (p: HomePanel) => void;
   assignment?: AssignmentLink;
+  found?:Task;
+  findTask?:(task?:Task)=>void;
   clearAssignment: () => void;
 }>({ panel: "home", select: () => {}, clearAssignment: () => {} });
 type Destination = AppView | HomePanel;
@@ -158,15 +161,16 @@ export function DuskNav({
   const [issue, warn] = useState("");
   const upload = useRef<HTMLInputElement>(null);
   const loadId = useRef(0);
-  const { panel: current, select } = useContext(DuskContext);
+  const { panel: current, select, findTask } = useContext(DuskContext);
   const navView = view === "home" ? current : view;
   const items: { label: string; view: Destination; icon: LucideIcon }[] =
     user.role === "admin"
       ? source
       : [
           { view: "overview", label: "工作概览", icon: LayoutDashboard },
-          ...source.map((i) =>
-            i.view === "home" ? { ...i, icon: Folder } : i.view === "ai" ? { ...i, icon: MessageCircle } : i,
+          ...source.flatMap((i): {label:string;view:Destination;icon:LucideIcon}[] =>
+            i.view === "home" ? [{ ...i, icon: Folder },{view:"planner",label:"同频周计划",icon:CalendarRange}] :
+              [i.view === "ai" ? { ...i, icon: MessageCircle } : i],
           ),
           { view: "calendar", label: "工作日历", icon: CalendarDays },
         ];
@@ -268,7 +272,7 @@ export function DuskNav({
     }
   }
   function navigate(target: Destination) {
-    if (target === "calendar" || target === "overview" || target === "home") {
+    if (target === "planner" || target === "calendar" || target === "overview" || target === "home") {
       setPanel(null);
       go("home", () => select(target));
       return;
@@ -338,9 +342,9 @@ export function DuskNav({
         <div className="dusk-menu" inert={!prefs.menu}>
           <div className="dusk-menu-inner">
             <div className="dusk-searchbar">
-              <button title="搜索功能 ⌘K" aria-label="搜索功能" onClick={find}>
+              <button title={user.role==="admin"?"搜索功能":"搜索任务或功能"} aria-label="搜索功能" onClick={find}>
                 <Search />
-                搜索<kbd>⌘K</kbd>
+                搜索<kbd>{window.tongpin?.platform==="win32"?"Ctrl K":"⌘K"}</kbd>
               </button>
             </div>
             <button
@@ -394,13 +398,14 @@ export function DuskNav({
               if (
                 e.key === "Enter" &&
                 !e.nativeEvent.isComposing &&
-                results.length &&
                 e.target instanceof HTMLInputElement
-              )
-                navigate(results[0].view);
+              ) {
+                if(results.length) navigate(results[0].view);
+                else e.currentTarget.querySelector<HTMLButtonElement>(".tp-search > button")?.click();
+              }
             }}
           >
-            {field(search, setSearch, "搜索功能")}
+            {field(search, setSearch, user.role==="admin"?"搜索功能":"搜索任务或功能")}
             <div className="dusk-results">
               {results.map(({ label, view: dest, icon: Icon }) => (
                 <button key={dest} onClick={() => navigate(dest)}>
@@ -409,8 +414,12 @@ export function DuskNav({
                   {dest === navView && <Check />}
                 </button>
               ))}
-              {!results.length && <p>未找到匹配的功能</p>}
+              {!results.length && user.role==="admin" && <p>未找到匹配的功能</p>}
             </div>
+            {user.role!=="admin"&&search.trim()&&<TaskSearch key={search.trim()} term={search.trim()} account={user.id} open={task=>{
+              setPanel(null);
+              go("home",()=>{select("home");findTask?.(task)});
+            }}/>}
           </div>
         </Sheet>
       )}

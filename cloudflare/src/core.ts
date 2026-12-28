@@ -1,3 +1,5 @@
+import { canStop,personalReport,personalHistory,withPlan } from "../../server/planning";
+import { createSchedule,parsePlan,dayKey,queryRange,searchPage,searchParams } from "../../shared/planning";
 import { DurableObject } from "cloudflare:workers";
 import { classifyTaskCarryover, completedCarryoverCopies, dayCarryoverStatus, indexTaskCarryover, taskBacklogPage, type CarryoverRef, type CarryoverStateEvent } from "../../shared/taskCarryover";
 import { createWorkerAi } from "./ai/runtime";
@@ -552,8 +554,11 @@ function toLoraHealth(row: LoraHealthRow | undefined): LoraSourceHealth {
   };
 }
 
-function auditTaskChanges(before: Task, after: Task): TaskAuditChange[] {
+function invalidPlan(message:string):never {throw new ApiError(400,"VALIDATION_ERROR",message);}
+function auditTaskChanges(original: Task, next: Task): TaskAuditChange[] {
+  const before=withPlan(original), after=withPlan(next);
   const fields = [
+    "plan",
     "title",
     "details",
     "date",
@@ -615,6 +620,8 @@ export class TongpinCore extends DurableObject<WorkerEnv> {
       // Tenant-aware AI routes consume only this authenticated, server-owned field.
       // Legacy installations deterministically remain in the default tenant.
       try {
+        if(!this.hasColumn("tasks","plan_json")) this.sql.exec("ALTER TABLE tasks ADD COLUMN plan_json TEXT");
+        if(!this.hasColumn("tasks","series_json")) this.sql.exec("ALTER TABLE tasks ADD COLUMN series_json TEXT");
         if (!this.hasColumn("users", "tenant_id")) {
           this.sql.exec("ALTER TABLE users ADD COLUMN tenant_id TEXT NOT NULL DEFAULT 'default'");
         }
@@ -1003,6 +1010,11 @@ export class TongpinCore extends DurableObject<WorkerEnv> {
         return json({ user: toPublicUser(user) });
       }
 
+      const historyMatch=path.match(/^\/api\/tasks\/([0-9a-f-]+)\/history$/i);
+      if(method==="GET" && (historyMatch || ["/api/tasks/search","/api/tasks/plan","/api/tasks/report"].includes(path)))
+        return await this.planningQuery(request,url,path,historyMatch?.[1]);
+      const seriesMatch=path.match(/^\/api\/tasks\/series\/([0-9a-f-]+)\/stop$/i);
+      if(method==="POST" && seriesMatch) return await this.stopSeries(request,seriesMatch[1]);
       if (path === "/api/tasks" && method === "GET") {
         return await this.getTasks(request, url);
       }
@@ -1030,7 +1042,7 @@ export class TongpinCore extends DurableObject<WorkerEnv> {
       if (path === "/api/tasks/assignments/pending" && method === "GET") {
         return await this.getPendingAssignments(request);
       }
-      if (path === "/api/tasks" && method === "POST") {
+      if ((path === "/api/tasks" || path === "/api/tasks/plan") && method === "POST") {
         return await this.createTask(request);
       }
       const assignmentReceiptMatch = path.match(
@@ -1172,13 +1184,13 @@ export class TongpinCore extends DurableObject<WorkerEnv> {
         return await this.addContact(request);
       }
       const contactMatch = path.match(
-        /^\/api\/contacts\/([0-9a-f-]+)\/(messages|read)$/i,
+        /^\/api\/contacts\/([0-9a-f-]+)\/(messages|read|report)$/i,
       );
       if (contactMatch && contactMatch[2] === "messages" && method === "GET") {
         return await this.getDirectMessages(request, contactMatch[1]);
       }
-      if (contactMatch && contactMatch[2] === "messages" && method === "POST") {
-        return await this.sendDirectMessage(request, contactMatch[1]);
+      if (contactMatch && ["messages","report"].includes(contactMatch[2]) && method === "POST") {
+        return await this.sendDirectMessage(request, contactMatch[1], contactMatch[2]==="report");
       }
       if (contactMatch && contactMatch[2] === "read" && method === "PATCH") {
         return await this.readDirectMessages(request, contactMatch[1]);
@@ -2857,8 +2869,8 @@ export class TongpinCore extends DurableObject<WorkerEnv> {
          (id, user_id, date, title, details, status, priority, origin,
           assigned_by, assignment_id, source_task_id,
           assignment_delivered_at, assignment_viewed_at,
-          completed_at, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, 'todo', ?, 'carryover', ?, ?, ?, ?, ?, NULL, ?, ?)`,
+          completed_at, created_at, updated_at,plan_json)
+         VALUES (?, ?, ?, ?, ?, 'todo', ?, 'carryover', ?, ?, ?, ?, ?, NULL, ?, ?, ?)`,
         id,
         user.id,
         body.targetDate,
@@ -2872,6 +2884,7 @@ export class TongpinCore extends DurableObject<WorkerEnv> {
         source.assignment_viewed_at,
         now,
         now,
+        toTask(source).plan?JSON.stringify({minutes:toTask(source).plan!.minutes,start:null}):null,
       );
       created.push(
         toTask(
@@ -3039,8 +3052,8 @@ export class TongpinCore extends DurableObject<WorkerEnv> {
          (id, user_id, date, title, details, status, priority, origin,
           assigned_by, assignment_id, source_task_id,
           assignment_delivered_at, assignment_viewed_at,
-          completed_at, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, 'todo', ?, 'carryover', ?, ?, ?, ?, ?, NULL, ?, ?)`,
+          completed_at, created_at, updated_at,plan_json)
+         VALUES (?, ?, ?, ?, ?, 'todo', ?, 'carryover', ?, ?, ?, ?, ?, NULL, ?, ?, ?)`,
         id,
         user.id,
         targetDate,
@@ -3054,6 +3067,7 @@ export class TongpinCore extends DurableObject<WorkerEnv> {
         source.assignmentViewedAt,
         now,
         now,
+        source.plan?JSON.stringify({minutes:source.plan!.minutes,start:null}):null,
       );
       const task = toTask(
         firstRow(
@@ -3166,9 +3180,138 @@ export class TongpinCore extends DurableObject<WorkerEnv> {
     return json({ task });
   }
 
+  private async planningQuery(request: Request, url: URL, path: string, taskId?: string) {
+    const { id } = await this.requireUser(request);
+    const params = url.searchParams;
+    if (taskId) {
+      const index = this.taskCarryoverIndex(id);
+      if (!index.own.some((t) => t.id === taskId)) throw new ApiError(404, "TASK_NOT_FOUND", "未找到任务");
+      const root = index.rootOf(taskId);
+      const ids = [...index.links.keys()].filter((key) => index.rootOf(key) === root);
+      const events: TaskAuditEvent[] = [];
+      for (const row of this.sql
+        .exec<TaskAuditRow>(
+          "SELECT * FROM task_audit_events WHERE user_id=? AND task_id IN (SELECT value FROM json_each(?)) ORDER BY created_at,rowid",
+          id,
+          JSON.stringify(ids),
+        )
+        .toArray()) {
+        try {
+          events.push({
+            id: row.id,
+            userId: id,
+            taskId: row.task_id,
+            actorId: row.actor_id,
+            action: row.action,
+            snapshot: JSON.parse(row.snapshot_json),
+            changes: JSON.parse(row.changes_json),
+            createdAt: row.created_at,
+          });
+        } catch {
+          /* Ignore damaged legacy snapshots. */
+        }
+      }
+      return json(personalHistory(index, taskId, events));
+    }
+    if (path.endsWith("/search")) {
+      const args = searchParams(params.get("q"), params.get("offset") ?? 0);
+      if (!args) invalidPlan("请输入 1–120 个字");
+      const rows = this.sql
+        .exec<TaskRow>(
+          "SELECT * FROM tasks WHERE user_id=? AND (instr(lower(title),lower(?))>0 OR instr(lower(details),lower(?))>0) ORDER BY date DESC,id LIMIT 26 OFFSET ?",
+          id,
+          args.term,
+          args.term,
+          args.skip,
+        )
+        .toArray()
+        .map(toTask);
+      return json(searchPage(rows, args.skip));
+    }
+    const range = queryRange(params.get("from"), params.get("to"));
+    if (!range) invalidPlan("日期范围无效");
+    if (path.endsWith("/report")) {
+      const cutoff = new Date(range.to + "T23:59:59.999+08:00").toISOString();
+      const tasks = this.sql
+        .exec<TaskRow>("SELECT * FROM tasks WHERE user_id=? AND created_at<=?", id, cutoff)
+        .toArray()
+        .map(toTask);
+      const events: TaskAuditEvent[] = [];
+      // Use each card's snapshot at the end of the selected Shanghai day, even after a later move or deletion.
+      for (const row of this.sql
+        .exec<TaskAuditRow>(
+          "SELECT * FROM task_audit_events WHERE rowid IN (SELECT max(rowid) FROM task_audit_events WHERE user_id=? AND created_at<=? GROUP BY task_id,action) ORDER BY created_at,rowid",
+          id,
+          cutoff,
+        )
+        .toArray()) {
+        try {
+          events.push({
+            id: row.id,
+            userId: id,
+            taskId: row.task_id,
+            actorId: row.actor_id,
+            action: row.action,
+            changes: [],
+            createdAt: row.created_at,
+            snapshot: JSON.parse(row.snapshot_json),
+          });
+        } catch {
+          /* Ignore invalid snapshots rather than fabricating historical activity. */
+        }
+      }
+      return json(personalReport(id, tasks, events, range.from, range.to));
+    }
+    return json({
+      tasks: this.sql
+        .exec<TaskRow>(
+          "SELECT * FROM tasks WHERE user_id=? AND date BETWEEN ? AND ?",
+          id,
+          range.from,
+          range.to,
+        )
+        .toArray()
+        .map(toTask),
+    });
+  }
+
+  private async stopSeries(request: Request, seriesId: string) {
+    const user = await this.requireUser(request),
+      today = businessDateKey();
+    const tasks = this.sql
+      .exec<TaskRow>(
+        "SELECT * FROM tasks WHERE user_id=? AND date>? AND series_json IS NOT NULL",
+        user.id,
+        today,
+      )
+      .toArray()
+      .map(toTask)
+      .filter((t) => canStop(t, seriesId, today));
+    this.ctx.storage.transactionSync(() => {
+      for (const task of tasks) {
+        this.recordTaskAudit(task, user.id, "deleted", [], new Date().toISOString());
+        this.sql.exec("DELETE FROM tasks WHERE id=? AND user_id=?", task.id, user.id);
+      }
+      this.sql.exec(
+        "UPDATE tasks SET series_json=NULL WHERE user_id=? AND series_json IS NOT NULL AND json_extract(series_json,'$.id')=?",
+        user.id,
+        seriesId,
+      );
+    });
+    this.pushToUser(user.id, "task:batch-changed", {
+      tasks: [],
+      dates: [...new Set([today, ...tasks.map((t) => t.date)])],
+    });
+    return json({ count: tasks.length });
+  }
+
   private async createTask(request: Request): Promise<Response> {
     const user = await this.requireUser(request);
-    const body = parseTaskCreate(await parseJson(request));
+    const raw=await parseJson(request) as {plan?:unknown;repeat?:unknown};
+    const body = parseTaskCreate(raw);
+    const plan=parsePlan(raw.plan,invalidPlan);
+    const schedule=createSchedule(body,raw.repeat,invalidPlan);
+    const series=schedule?{...schedule.repeat,id:schedule.key??crypto.randomUUID()}:null;
     if (body.date < businessDateKey()) {
       throw new ApiError(
         400,
@@ -3177,15 +3320,18 @@ export class TongpinCore extends DurableObject<WorkerEnv> {
       );
     }
     const now = new Date().toISOString();
-    const dates = taskDatesForScope(body.date, body.scope);
+    const dates = schedule?.dates ?? taskDatesForScope(body.date, body.scope);
     const created: Task[] = [];
     this.ctx.storage.transactionSync(() => {
+      if(schedule?.key && firstRow(this.sql.exec(
+        "SELECT id FROM task_audit_events WHERE user_id=? AND action='created' AND json_valid(snapshot_json) AND json_extract(snapshot_json,'$.series.id')=? LIMIT 1",user.id,schedule.key)))
+        throw new ApiError(409,"SERIES_EXISTS","此周期任务已创建，请查看周计划");
       for (const date of dates) {
         const id = crypto.randomUUID();
         this.sql.exec(
           `INSERT INTO tasks
-           (id, user_id, date, title, details, status, priority, completed_at, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+           (id, user_id, date, title, details, status, priority, completed_at, created_at, updated_at,plan_json,series_json)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?,?,?)`,
           id,
           user.id,
           date,
@@ -3196,6 +3342,8 @@ export class TongpinCore extends DurableObject<WorkerEnv> {
           body.status === "done" ? now : null,
           now,
           now,
+          plan?JSON.stringify(plan):null,
+          series?JSON.stringify(series):null,
         );
         const task = firstRow(
           this.sql.exec<TaskRow>("SELECT * FROM tasks WHERE id = ?", id),
@@ -3205,9 +3353,9 @@ export class TongpinCore extends DurableObject<WorkerEnv> {
         created.push(item);
       }
     });
-    if (body.scope === "rest_of_week") {
+    if (schedule || body.scope === "rest_of_week") {
       this.pushToUser(user.id, "task:batch-changed", {
-        tasks: created,
+        tasks: schedule ? [] : created,
         dates,
       });
     } else {
@@ -3255,6 +3403,7 @@ export class TongpinCore extends DurableObject<WorkerEnv> {
         "不能把任务改到往日日期",
       );
     }
+    if(body.date && !dayKey(body.date)) invalidPlan("任务日期无效");
     const before = toTask(current);
     const now = new Date().toISOString();
     const status = body.status ?? current.status;
@@ -3266,6 +3415,7 @@ export class TongpinCore extends DurableObject<WorkerEnv> {
         : null;
     const preview: Task = {
       ...before,
+      ...(body.plan===undefined?{}:{plan:body.plan}),
       title: body.title ?? current.title,
       details: body.details ?? current.details,
       date: body.date ?? current.date,
@@ -3281,7 +3431,7 @@ export class TongpinCore extends DurableObject<WorkerEnv> {
     this.sql.exec(
       `UPDATE tasks SET
         title = ?, details = ?, date = ?, status = ?, priority = ?,
-        completed_at = ?, updated_at = ?
+        completed_at = ?, updated_at = ?, plan_json = ?
        WHERE id = ? AND user_id = ?`,
       body.title ?? current.title,
       body.details ?? current.details,
@@ -3290,6 +3440,7 @@ export class TongpinCore extends DurableObject<WorkerEnv> {
       body.priority ?? current.priority,
       completedAt,
       now,
+      preview.plan?JSON.stringify(preview.plan):null,
       taskId,
       user.id,
     );
@@ -4060,8 +4211,10 @@ export class TongpinCore extends DurableObject<WorkerEnv> {
   private async sendDirectMessage(
     request: Request,
     contactId: string,
+    report=false,
   ): Promise<Response> {
     const sender = await this.requireUser(request, ["member", "boss"]);
+    const { body, mode } = parseDirectMessage(await parseJson(request));
     const contact = firstRow(
       this.sql.exec<ContactRow>(
         `SELECT * FROM contacts WHERE owner_id = ? AND contact_id = ?`,
@@ -4078,7 +4231,27 @@ export class TongpinCore extends DurableObject<WorkerEnv> {
     ) {
       throw new ApiError(404, "CONTACT_NOT_FOUND", "请先添加该联系人");
     }
-    const { body, mode } = parseDirectMessage(await parseJson(request));
+    if (report) {
+      if (
+        this.userById(sender.id)?.role !== "member" ||
+        sender.status !== "active" ||
+        recipient.role !== "boss" ||
+        mode !== "normal"
+      )
+        throw new ApiError(403, "REPORT_RECIPIENT", "只能向老板发送工作汇报");
+      if (
+        firstRow(
+          this.sql.exec(
+            "SELECT id FROM direct_messages WHERE sender_id=? AND recipient_id=? AND body=? AND mode='normal' LIMIT 1",
+            sender.id,
+            contactId,
+            body,
+          ),
+        )
+      )
+        throw new ApiError(409, "REPORT_DUPLICATE", "此汇报已发送，请查看通讯录");
+    }
+
     const now = new Date().toISOString();
     const message: DirectMessage = {
       id: crypto.randomUUID(),

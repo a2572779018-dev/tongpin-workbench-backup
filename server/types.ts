@@ -20,6 +20,7 @@ export type TaskAuditField =
   | "details"
   | "date"
   | "priority"
+  | "plan"
   | "status";
 export type DirectMessageMode = "normal" | "flash";
 export type VerificationPurpose = "register" | "reset_password";
@@ -57,6 +58,8 @@ export interface User {
 }
 
 export interface Task {
+  plan?: import("../shared/planning").Plan | null;
+  series?: import("../shared/planning").Series;
   id: string;
   userId: string;
   date: string;

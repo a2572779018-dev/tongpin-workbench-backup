@@ -1389,4 +1389,65 @@ describe("同频 API 纵向流程", () => {
       .set("Authorization", `Bearer ${bobToken}`)
       .expect(403);
   });
+
+  it("个人排期与记录按账号隔离，已完成任务仍能搜索，汇报只发给老板一次", async () => {
+    const auth = "Bearer " + bobToken,
+      peer = "Bearer " + aliceToken;
+    const title = "日报测试 " + randomUUID();
+    const end = new Date(Date.parse(TODAY) + 7 * 86400000).toISOString().slice(0, 10);
+    const made = await request(http)
+      .post("/api/tasks/plan")
+      .set("Authorization", auth)
+      .send({ title, date: TODAY, repeat: { kind: "weekly", until: end }, plan: { minutes: 60, start: 810 } })
+      .expect(201);
+    const task = made.body.task;
+    expect(made.body.tasks).toHaveLength(2);
+    await request(http)
+      .patch("/api/tasks/" + task.id)
+      .set("Authorization", auth)
+      .send({ plan: { minutes: 80, start: 600 }, status: "done" })
+      .expect(200);
+    const results = await request(http)
+      .get("/api/tasks/search?q=" + encodeURIComponent(title))
+      .set("Authorization", auth)
+      .expect(200);
+    expect(results.body.tasks[1]).toMatchObject({
+      id: task.id,
+      plan: { minutes: 80, start: 600 },
+      status: "done",
+    });
+    await request(http)
+      .get("/api/tasks/" + task.id + "/history")
+      .set("Authorization", peer)
+      .expect(404);
+    const history = await request(http)
+      .get("/api/tasks/" + task.id + "/history")
+      .set("Authorization", auth)
+      .expect(200);
+    expect(history.body.history[0].changes.map((c: { field: string }) => c.field)).toContain("plan");
+    const report = await request(http)
+      .get("/api/tasks/report?from=" + TODAY + "&to=" + TODAY)
+      .set("Authorization", auth)
+      .expect(200);
+    expect(report.body.done).toContain(title);
+    const cancel = await request(http)
+      .post("/api/tasks/series/" + task.series.id + "/stop")
+      .set("Authorization", auth)
+      .send({})
+      .expect(200);
+    expect(cancel.body.count).toBe(1);
+    const send = (code: number) =>
+      request(http)
+        .post("/api/contacts/" + aliceId + "/report")
+        .set("Authorization", auth)
+        .send({ body: title, mode: "normal" })
+        .expect(code);
+    await send(201);
+    await send(409);
+    await request(http)
+      .post("/api/contacts/" + bobId + "/report/")
+      .set("Authorization", peer)
+      .send({ body: title })
+      .expect(403);
+  });
 });

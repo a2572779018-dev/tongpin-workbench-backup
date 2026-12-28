@@ -628,6 +628,7 @@ export function AppShell({
   }, []);
 
   // Keep the target until the task view has mounted after any pending AI/graph save.
+  const [found, findTask] = useState<import("../types").Task>();
   const [assignment, setAssignment] = useState<AssignmentLink>();
   const clearAssignment = useCallback(() => setAssignment(undefined), []);
   const followAssignment = useCallback((taskId: string, date: string) => {
@@ -1247,7 +1248,7 @@ export function AppShell({
   }
 
   return (
-    <DuskContext.Provider value={{panel,select,assignment,clearAssignment}}>
+    <DuskContext.Provider value={{panel,select,assignment,clearAssignment,found,findTask}}>
     <div data-panel={view === "home" ? panel : view}
       className={[
         "app-frame",

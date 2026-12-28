@@ -1,3 +1,6 @@
+import { WeekPlan } from "../dusk/WeekPlan";
+import { History,PlanFields } from "../dusk/TaskTools";
+import {dayKey,frequencies,monthDay,planIssue,recurringDates,shiftDay,type Plan,type Frequency} from "../../shared/planning";
 import { Greeting, useOfficeClock } from "../dusk/OfficeClock";
 import { DatePicker } from "../dusk/DatePicker";
 import { FocusTimer } from "../dusk/FocusTimer";
@@ -125,9 +128,23 @@ export function MemberHome({ layout }: { layout: HomeLayout }) {
   const { confirm: confirmNotice, notify } = useNoticeCenter();
   const [businessToday, setBusinessToday] = useState(() => shanghaiDateKey());
   const [selectedDate, setSelectedDate] = useState(businessToday);
-  const { panel, select, assignment, clearAssignment } = useContext(DuskContext);
+  const { panel, select, assignment, clearAssignment, found, findTask } = useContext(DuskContext);
   const [composing, compose] = useState(false);
   const [creationDate, setCreationDate] = useState(businessToday);
+  const [plan, setPlan] = useState<Plan | null>(null);
+  const seriesRequest = useRef("");
+  const [frequency, repeat] = useState<Frequency | "">("");
+  const [until, endOn] = useState("");
+  const [revision, refreshPlan] = useState(0);
+  const plannerDate = useRef(selectedDate);
+  const recurring = frequency ? recurringDates(creationDate, { kind: frequency, until }) : [];
+  useEffect(() => {
+    if (!found || panel !== "home" || found.userId !== session?.user.id) return;
+    setSelectedDate(found.date);
+    setEditingTask(found);
+    findTask?.();
+  }, [found, panel, session?.user.id, findTask]);
+
   useLayoutEffect(() => {
     if (panel === "overview") setSelectedDate(businessToday);
   }, [panel,businessToday]);
@@ -348,14 +365,19 @@ export function MemberHome({ layout }: { layout: HomeLayout }) {
     setSaving(true);
     setError("");
     try {
-      const result = await api<{ task: Task; tasks: Task[] }>("/api/tasks", {
+      const issue=planIssue(plan);
+      if(composing && issue){setError(issue);return}
+      const rule=composing&&frequency?{kind:frequency,until,requestId:seriesRequest.current}:undefined;
+      const result = await api<{ task: Task; tasks: Task[] }>(composing&&(plan||rule)?"/api/tasks/plan":"/api/tasks", {
+        headers:{"X-Tongpin-Account":accountId},
         method: "POST",
         body: JSON.stringify({
           title: title.trim(),
           details: "",
           date,
           priority,
-          scope: createScope,
+          scope: rule?"day":createScope,
+          ...(composing&&plan?{plan}:{}),repeat:rule,
         }),
       });
       const visibleCreated = result.tasks.filter(
@@ -375,11 +397,13 @@ export function MemberHome({ layout }: { layout: HomeLayout }) {
         setSelectedDate(date);
       }
       compose(false);
+      setPlan(null);repeat("");refreshPlan(n=>n+1);
       setTitle("");
       setPriority("p2");
       setCreateScope("day");
       await loadSummary();
-      if (createScope === "rest_of_week") {
+      if (rule) notify({title:"周期任务已创建",body:result.tasks.length+" 项 · 至 "+until,tone:"success"});
+      else if (createScope === "rest_of_week") {
         notify({
           title: "本周任务已创建",
           body: `已从当天到本周日创建 ${result.tasks.length} 项任务。`,
@@ -405,20 +429,22 @@ export function MemberHome({ layout }: { layout: HomeLayout }) {
   async function updateTask(
     taskId: string,
     patch: Partial<
-      Pick<Task, "status" | "title" | "details" | "date" | "priority">
+      Pick<Task, "status" | "title" | "details" | "date" | "priority" | "plan">
     >,
   ) {
     try {
       const result = await api<{ task: Task }>(`/api/tasks/${taskId}`, {
         method: "PATCH",
+        headers:{"X-Tongpin-Account":accountId},
         body: JSON.stringify(patch),
       });
-      if (result.task.date !== selectedDate) {
+      if (panel==="planner") refreshPlan(n=>n+1);
+      if (result.task.date !== selectedDateRef.current) {
         setTasks((current) => current.filter((task) => task.id !== taskId));
       } else {
         setTasks((current) =>
           sortTasks(
-            current.map((task) => (task.id === taskId ? result.task : task)),
+            [result.task,...current.filter(task=>task.id!==taskId)],
           ),
         );
       }
@@ -528,8 +554,17 @@ export function MemberHome({ layout }: { layout: HomeLayout }) {
 
   const allDaySelected = currentDaySources.length > 0 && currentDaySources.every(source => selectedSources.has(source.id));
   function openCreate() {
+    openPlanned(panel === "planner" ? plannerDate.current : selectedDate);
+  }
+  function openPlanned(day: string, minute?: number) {
+    const date = day < businessToday ? businessToday : day;
     setError("");
-    setCreationDate(selectedDate < businessToday ? businessToday : selectedDate);
+    setPlan(minute === undefined ? null : { minutes: Math.min(30, 1140 - minute), start: minute });
+    seriesRequest.current = crypto.randomUUID();
+    repeat("");
+    endOn(monthDay(date, 1));
+    setCreateScope("day");
+    setCreationDate(date);
     compose(true);
   }
 
@@ -572,18 +607,29 @@ export function MemberHome({ layout }: { layout: HomeLayout }) {
         today={businessToday} user={session!.user} backlog={backlog}
         countdown={session!.user.role === "member" && (usesLaneLayout || panel !== "home") ? <MemberCountdowns /> : null}
         change={setSelectedDate} create={openCreate} onEdit={setEditingTask} />
+      {panel==="planner"&&<WeekPlan key={accountId} userId={accountId} date={selectedDate} today={businessToday}
+        revision={revision} anchor={plannerDate} update={updateTask} edit={setEditingTask} create={openPlanned} open={date=>{setSelectedDate(date);select("home")}}/>}
       {composing && <Sheet title="新建任务" close={()=>{if(!saving)compose(false)}}>
         <form className="dusk-compose" onSubmit={createTask}>
           <label>任务标题<input required autoFocus autoComplete="off" aria-label="新任务标题" value={title} onChange={event=>setTitle(event.target.value)} maxLength={120} /></label>
-          <label>任务日期<input type="date" required min={businessToday} value={creationDate} onChange={event=>setCreationDate(event.target.value)}/></label>
-          <label>创建范围<select aria-label="新任务创建范围" value={createScope} onChange={event=>setCreateScope(event.target.value as TaskCreateScope)}>
+          <label>任务日期<input type="date" required min={businessToday} value={creationDate} onChange={event=>{const day=event.target.value;setCreationDate(day);if(dayKey(day))endOn(monthDay(day,1))}}/></label>
+          <label>创建范围<select aria-label="新任务创建范围" value={frequency||createScope} onChange={event=>{
+            const value=event.target.value;
+            if(value==="day"||value==="rest_of_week"){repeat("");setCreateScope(value)}
+            else {repeat(value as Frequency);setCreateScope("day")}
+          }}>
             <option value="day">仅当天</option><option value="rest_of_week">当天至本周日（每天）</option>
+            <optgroup label="周期任务">{Object.entries(frequencies).map(([id,label])=><option key={id} value={id}>{label}</option>)}</optgroup>
           </select></label>
+          {frequency&&<label>重复至{recurring.length?" · "+recurring.length+" 项":" · 范围内无任务"}
+            <input type="date" required min={creationDate} max={dayKey(creationDate)?shiftDay(creationDate,365):undefined} value={until} onChange={e=>endOn(e.target.value)}/>
+          </label>}
           <label>优先级<select value={priority} onChange={event=>setPriority(event.target.value as TaskPriority)}>
             {TASK_PRIORITY_OPTIONS.map(id=><option value={id} key={id}>{TASK_PRIORITY_META[id].label}</option>)}
           </select></label>
+          <PlanFields value={plan} change={setPlan} peers={tasks.filter(t=>t.date===creationDate)}/>
           {error&&<p role="alert">{error}</p>}
-          <button className="primary-button" disabled={!title.trim()||saving||creationDate<businessToday} type="submit">{saving?"添加中":"添加任务"}</button>
+          <button className="primary-button" disabled={!title.trim()||saving||creationDate<businessToday||Boolean(frequency&&!recurring.length)} type="submit">{saving?"添加中":"添加任务"}</button>
         </form>
       </Sheet>}
       {panel==="home" && !usesLaneLayout && backlog}
@@ -948,13 +994,15 @@ export function MemberHome({ layout }: { layout: HomeLayout }) {
       {panel !== "home" && !composing && error && <div role="alert" className="inline-error">{error}</div>}
       {editingTask && (
         <TaskEditor
+          key={editingTask.id}
           task={editingTask}
+          onStop={()=>{setEditingTask(null);window.dispatchEvent(new Event("tongpin:task-sync"))}}
           onClose={() => setEditingTask(null)}
           onSave={async (patch) => {
-            const updated = await updateTask(
-              editingTask.id,
-              editingTask.assignedBy ? { details: patch.details } : patch,
-            );
+            const changes=Object.fromEntries(Object.entries(patch).filter(([key,value])=>
+              (!editingTask.assignedBy||key==="plan"||key==="details") && value!==editingTask[key as keyof Task]));
+            if(!Object.keys(changes).length){setEditingTask(null);return}
+            const updated = await updateTask(editingTask.id,changes);
             if (updated) setEditingTask(null);
           }}
         />
@@ -1514,15 +1562,18 @@ function LaneTaskBoard({
 
 function TaskEditor({
   task,
+  onStop,
   onClose,
   onSave,
 }: {
   task: Task;
   onClose: () => void;
+  onStop:()=>void;
   onSave: (
-    patch: Pick<Task, "title" | "details" | "date" | "priority">,
+    patch: Pick<Task, "title" | "details" | "date" | "priority" | "plan">,
   ) => Promise<void>;
 }) {
+  const [plan,setPlan]=useState(task.plan??null);
   const [title, setTitle] = useState(task.title);
   const [details, setDetails] = useState(task.details);
   const [date, setDate] = useState(task.date);
@@ -1533,7 +1584,7 @@ function TaskEditor({
     event.preventDefault();
     setSaving(true);
     try {
-      await onSave({ title, details, date, priority });
+      await onSave({ title, details, date, priority, ...(plan!==task.plan&&(plan||task.plan)?{plan}:{}) });
     } finally {
       setSaving(false);
     }
@@ -1619,9 +1670,12 @@ function TaskEditor({
             </span>
           </label>
         </div>
+        <PlanFields value={plan} change={setPlan}/>
+        {planIssue(plan)&&<p role="alert">{planIssue(plan)}</p>}
+        <History task={task} onStop={onStop}/>
         {task.assignedBy && (
           <div className="assigned-task-lock">
-            老板派发任务只能更新执行说明和完成状态。
+            指派任务的标题、日期和优先级已锁定
           </div>
         )}
         <footer>
@@ -1631,7 +1685,7 @@ function TaskEditor({
           <button
             className="primary-button"
             type="submit"
-            disabled={saving || !title.trim()}
+            disabled={saving || !title.trim() || Boolean(planIssue(plan))}
           >
             {saving ? "保存中…" : "保存修改"}
           </button>

@@ -45,6 +45,17 @@ function task(
 }
 
 describe("boss work report", () => {
+  it("counts one setup for a recurring series without inflating daily plans", () => {
+    const series = {id:"series",kind:"daily" as const,anchor:"2026-08-15",until:"2026-08-17"};
+    const tasks = [15,16,17].map(day => ({
+      ...task("repeat-"+day,"self","2026-08-15T00:10:00.000Z"), date:"2026-08-"+day, series,
+    }));
+    const report = buildBossWorkReport({
+      now:new Date("2026-08-16T01:00:00.000Z"), reportDate:"2026-08-16",status:null,users:[member],tasks,audits:[],
+    });
+    expect(report.daily.summary).toMatchObject({selfCreated:1,scheduled:1});
+  });
+
   it("uses the previous complete day, week and month", () => {
     expect(workReportPeriods("2026-08-16")).toEqual({
       daily: { kind: "daily", startDate: "2026-08-15", endDate: "2026-08-15" },

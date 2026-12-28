@@ -21,6 +21,7 @@ import "./dusk/dusk.css";
 import "./dusk/team.css";
 import "./dusk/motion.css";
 import "./dusk/dots.css";
+import "./dusk/planning.css";
 
 const surface = new URLSearchParams(window.location.search).get("surface");
 if (surface === "quick-corner" || surface === "quick-panel") {

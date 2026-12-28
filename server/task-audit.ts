@@ -1,3 +1,4 @@
+import { withPlan } from "./planning";
 import { randomUUID } from "node:crypto";
 import type {
   DatabaseShape,
@@ -8,23 +9,19 @@ import type {
   TaskAuditField,
 } from "./types";
 
-const AUDITED_FIELDS: TaskAuditField[] = [
-  "title",
-  "details",
-  "date",
-  "priority",
-  "status",
-];
+const AUDITED_FIELDS: TaskAuditField[] = ["title", "details", "date", "priority", "status", "plan"];
 
 export function taskChanges(before: Task, after: Task): TaskAuditChange[] {
+  const a = withPlan(before),
+    b = withPlan(after);
   return AUDITED_FIELDS.flatMap((field) =>
-    before[field] === after[field]
+    a[field] === b[field]
       ? []
       : [
           {
             field,
-            before: before[field],
-            after: after[field],
+            before: a[field],
+            after: b[field],
           },
         ],
   );

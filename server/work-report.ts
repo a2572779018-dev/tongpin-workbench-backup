@@ -143,6 +143,15 @@ export function buildWorkReportSection(input: {
     .map((user): BossWorkReportMember => {
       const tasks = input.tasks.filter((task) => task.userId === user.id);
       const audits = input.audits.filter((audit) => audit.userId === user.id);
+      // Setting up a series is one creation. Daily plans and completions still count occurrences.
+      const seriesByTask = new Map(
+        audits.filter(event => event.action === "created" && event.snapshot.series)
+          .map(event => [event.taskId, event.snapshot.series!.id]),
+      );
+      const creationKey = (task: Task) => {
+        const series = task.series?.id ?? seriesByTask.get(task.id);
+        return series ? "series/" + series : task.id;
+      };
       const selfCreated = countUnique([
         ...tasks
           .filter(
@@ -150,7 +159,7 @@ export function buildWorkReportSection(input: {
               task.origin === "self" &&
               timestampInPeriod(task.createdAt, input.period),
           )
-          .map((task) => task.id),
+          .map(creationKey),
         ...audits
           .filter(
             (audit) =>
@@ -159,7 +168,7 @@ export function buildWorkReportSection(input: {
               audit.actorId === user.id &&
               timestampInPeriod(audit.createdAt, input.period),
           )
-          .map((audit) => audit.taskId),
+          .map(audit => creationKey(audit.snapshot)),
       ]);
       const carriedOver = countUnique([
         ...tasks
@@ -234,13 +243,15 @@ export function buildWorkReportSection(input: {
       );
       const postponed = postponedIds.size;
       const planned = scheduledTasks.length + postponed;
-      const createdForLater = tasks.filter(
+      const currentCreations = new Set(scheduledTasks.map(creationKey));
+      const createdForLater = countUnique(tasks.filter(
         (task) =>
           task.origin === "self" &&
           timestampInPeriod(task.createdAt, input.period) &&
           task.date > input.period.endDate &&
-          !postponedIds.has(task.id),
-      ).length;
+          !postponedIds.has(task.id) &&
+          !currentCreations.has(creationKey(task)),
+      ).map(creationKey));
       return {
         user,
         selfCreated,

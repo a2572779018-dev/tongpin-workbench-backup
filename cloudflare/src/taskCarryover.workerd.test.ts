@@ -1,3 +1,4 @@
+import type {Task,TaskAuditEvent} from "../../server/types";
 import { randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
@@ -137,5 +138,74 @@ describe.sequential("history task carryover in real SQLite Durable Object", () =
     expect((await call("/api/tasks/reconcile-carryover", member, {})).body.tasks).toHaveLength(2);
     await call(`/api/tasks/${parent}`, member, { status: "todo" }, "PATCH");
     expect((await call("/api/tasks/sync-to-today", member, { sourceDate: past(2), taskIds: [parent] })).body.created).toHaveLength(1);
+  });
+
+  it("persists scheduled series, limits search and history to the owner and stops only untouched future items", async () => {
+    const title = "Repeat_TEST%",
+      until = past(-27);
+    const body = {
+      date: today,
+      title,
+      details: "例行核对",
+      plan: { minutes: 40, start: 810 },
+      repeat: { kind: "daily", until, requestId: randomUUID() },
+    };
+    const result = await call("/api/tasks/plan", member, body);
+    expect((await call("/api/tasks/plan", member, body)).status).toBe(409);
+    expect(result.status).toBe(201);
+    expect(result.body.tasks).toHaveLength(28);
+    const [first, second] = result.body.tasks;
+    expect(first.plan.minutes).toBe(40);
+    const range = "?from=" + today + "&to=" + until;
+    expect(
+      (await call("/api/tasks/plan" + range, member)).body.tasks.filter(
+        (t: Task) => t.series?.id === first.series.id,
+      ),
+    ).toHaveLength(28);
+    const search = "/api/tasks/search?q=" + encodeURIComponent("repeat_test%");
+    expect((await call(search, member)).body.tasks).toHaveLength(25);
+    expect((await call(search + "&offset=25", member)).body.tasks).toHaveLength(3);
+    expect((await call(search, other)).body.tasks).toEqual([]);
+    expect((await call("/api/tasks/" + first.id + "/history", other)).status).toBe(404);
+    expect(
+      (await call("/api/tasks/" + first.id, member, { plan: { minutes: 0, start: null } }, "PATCH")).status,
+    ).toBe(400);
+    expect((await call("/api/tasks/" + first.id, member, { status: "done" }, "PATCH")).status).toBe(200);
+    const changed = await call(
+      "/api/tasks/" + second.id,
+      member,
+      { plan: { minutes: 65, start: 840 } },
+      "PATCH",
+    );
+    expect(changed.body.task.plan.minutes).toBe(65);
+    expect(
+      (await call("/api/tasks/" + first.id + "/history", member)).body.history.map(
+        (e: TaskAuditEvent) => e.action,
+      ),
+    ).toEqual(["completed", "created"]);
+    expect((await call("/api/tasks/report" + range, member)).body.done).toContain(title);
+    expect((await call("/api/tasks/report" + range, other)).body.done).not.toContain(title);
+    const cancel = "/api/tasks/series/" + first.series.id + "/stop";
+    expect((await call(cancel, other, {})).body.count).toBe(0);
+    expect((await call(cancel, member, {})).body.count).toBe(26);
+    expect((await call(cancel, member, {})).body.count).toBe(0);
+    const remaining = (await call(search, member)).body.tasks;
+    expect(remaining).toHaveLength(2);
+    expect(remaining[0].series).toBeUndefined();
+    expect(remaining[1].status).toBe("done");
+  });
+  it("rejects non-boss recipients and duplicate reports", async () => {
+    expect((await call("/api/contacts", member, { userId: other.user.id })).status).toBe(201);
+    const route = "/api/contacts/" + other.user.id + "/report",
+      payload = { body: "日报 · " + today + " 本地回归", mode: "normal" };
+    expect((await call(route, member, payload)).status).toBe(403);
+    const db = await storage();
+    await db.exec("UPDATE users SET role='boss' WHERE id=?", other.user.id);
+    try {
+      expect((await call(route, member, payload)).status).toBe(201);
+      expect((await call(route, member, payload)).status).toBe(409);
+    } finally {
+      await db.exec("UPDATE users SET role='member' WHERE id=?", other.user.id);
+    }
   });
 });

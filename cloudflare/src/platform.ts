@@ -178,6 +178,8 @@ export function toPublicUser(row: UserRow): Omit<User, "passwordHash" | "avatarD
 
 export function toTask(row: TaskRow): Task {
   return {
+    ...(typeof row.plan_json==="string" ? {plan:JSON.parse(row.plan_json)} : {}),
+    ...(typeof row.series_json==="string" ? {series:JSON.parse(row.series_json)} : {}),
     id: row.id,
     userId: row.user_id,
     date: row.date,

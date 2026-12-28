@@ -1,3 +1,4 @@
+import {parsePlan,type Plan} from "../../shared/planning";
 import type {
   TaskPriority,
   TaskStatus,
@@ -248,6 +249,7 @@ export function parseTaskCreate(value: unknown): {
 }
 
 export function parseTaskPatch(value: unknown): {
+  plan?: Plan | null;
   title?: string;
   details?: string;
   date?: string;
@@ -256,6 +258,7 @@ export function parseTaskPatch(value: unknown): {
 } {
   const body = objectValue(value);
   const parsed = {
+    ...(body.plan===undefined?{}:{plan:parsePlan(body.plan,invalid)}),
     title: optionalString(body.title, {
       name: "任务标题",
       min: 1,

@@ -290,6 +290,9 @@ function fixture(role, dashboard, version, platform) {
     "/contacts": { unread: 0, contacts: [] },
     "/tasks/task-1/assignment-viewed": { ok: true },
     "/tasks": { tasks },
+    "/tasks/search": {tasks:[history[2]],next:null},
+    "/tasks/report": {done:[tasks[2].title],doing:[tasks[0].title],todo:[tasks[1].title]},
+    "/tasks/plan": {tasks: tasks.map((t,i)=>({...t,plan:i===0?{start:600,minutes:60}:null}))},
     "/tasks/summary": {
       summary: Object.fromEntries(
         Array.from({ length: 7 }, (_, i) => {
@@ -379,12 +382,32 @@ function fixture(role, dashboard, version, platform) {
     const u = new URL(input.url || String(input), location.href),
       k = u.pathname.replace(/^\/api/, "");
     window.offlineCalls.push(k);
+    if (k==="/tasks/plan" && (!init?.method || init.method==="GET")) {
+      const start=u.searchParams.get("from"),stop=u.searchParams.get("to");
+      const scheduled=routes[k].tasks.filter(t=>t.date>=start && t.date<=stop);
+      const extra=["设计评审","客户回访","整理需求","项目周会","周报归档"];
+      const samples=extra.map((title,i)=>({...tasks[0],id:"fixture-"+i,title,
+        date:new Date(Date.parse(start)+(i+1)*86400000).toISOString().slice(0,10),
+        plan:{start:[660,810,600,840,900][i],minutes:[60,90,75,45,45][i]},priority:"p"+i})).filter(t=>t.date!==date);
+      return Response.json({tasks:[...scheduled,...samples]});
+    }
+    if (k.startsWith("/tasks/") && k.endsWith("/history")) return Response.json({days:3,incomplete:false,history:[
+      {id:"history",createdAt:iso,action:"completed",title:history[2].title,date:yesterday,changes:[]}
+    ]});
+    if(k==="/contacts"&&window.reportTest) return Response.json({contacts:[{user:{...member,role:"boss"}}]});
+    if(k==="/contacts/"+member.id+"/report"&&window.reportTest) return Response.json({message:{id:"test",recipientId:member.id}});
     if (init?.method === "PATCH" && k.startsWith("/tasks/")) {
       const task = tasks.find((t) => k === "/tasks/" + t.id);
       if (task) {
         if (window.rejectMove) {
           window.rejectMove = false;
           return Response.json({ error: { message: "任务已更新" } }, { status: 409 });
+        }
+        if(window.trackSlot){
+          const slot=routes["/tasks/plan"].tasks.find(item=>item.id===task.id);
+          window.dropped=JSON.parse(init.body);
+          Object.assign(slot,window.dropped);
+          return Response.json({task:slot});
         }
         Object.assign(task, JSON.parse(init.body));
         return Response.json({ task });
@@ -673,7 +696,7 @@ async function run(role, views) {
       await js(
         "[...document.querySelectorAll('.dusk-pages button[data-view]')].map(x=>x.dataset.view).sort()",
       ),
-      [...views, ...(role === "admin" ? [] : ["overview", "calendar"])].sort(),
+      [...views, ...(role === "admin" ? [] : ["overview", "calendar", "planner"])].sort(),
     );
     await wc.capturePage();
     await shot("main");
@@ -712,6 +735,79 @@ async function run(role, views) {
       );
       await find(".dusk-hours");
       await checkGlow();
+      await click('[data-view="planner"]');
+      await find(".tp-week .tp-block");
+      assert.equal(await js('document.querySelectorAll(".tp-time-grid").length'),7);
+      assert(await js('document.querySelector(".tp-scroll").scrollWidth<=document.querySelector(".tp-scroll").clientWidth+1'));
+      await shot("week-plan");
+      await js(`{
+        window.trackSlot=true;
+        const button=[...document.querySelectorAll(".tp-block button")].find(el=>el.textContent.includes("核对本周工作计划"));
+        const cell=button.closest(".tp-time-grid");
+        const dataTransfer=new DataTransfer();
+        for(const type of ["dragstart","dragover","drop","dragend"]){
+          const target=type==="dragstart"||type==="dragend"?button:cell;
+          target.dispatchEvent(new DragEvent(type,{bubbles:true,cancelable:true,dataTransfer,clientY:cell.getBoundingClientRect().top+cell.clientHeight/9}));
+        }
+      }`);
+      await until("window.dropped?.plan?.start===660");
+      assert.equal(await js("window.dropped.plan.minutes"),60);
+      await wait(300);
+      const point=await js(`(()=>{
+        const b=[...document.querySelectorAll(".tp-block button")].find(el=>el.textContent.includes("核对本周工作计划"));
+        const rect=b.nextElementSibling.getBoundingClientRect();
+        return {x:Math.round(rect.x+rect.width/2),y:Math.round(rect.y+rect.height/2),delta:Math.round(b.closest(".tp-time-grid").clientHeight/18)};
+      })()`);
+      wc.sendInputEvent({type:"mouseMove",x:point.x,y:point.y});
+      wc.sendInputEvent({type:"mouseDown",button:"left",clickCount:1,x:point.x,y:point.y});
+      await wait(60);
+      wc.sendInputEvent({type:"mouseMove",modifiers:["leftButtonDown"],x:point.x,y:point.y+point.delta});
+      await wait(80);
+      wc.sendInputEvent({type:"mouseUp",button:"left",clickCount:1,x:point.x,y:point.y+point.delta});
+      await until("window.dropped?.plan?.minutes===90");
+      await js("window.trackSlot=false");
+      const todayKey=await js('document.querySelector(".tp-week header [data-today=true]").ariaLabel.split(" ")[0]');
+      await click('.tp-toolbar [aria-label="下一页"]');
+      await click("#dusk-header .new");
+      await find(".dusk-compose");
+      assert.equal(await js('document.querySelector(".dusk-compose input[type=date]").value'),new Date(Date.parse(todayKey)+7*86400000).toISOString().slice(0,10));
+      await js(`{const el=document.querySelector(".dusk-compose select");el.value="weekly";el.dispatchEvent(new Event("change",{bubbles:true}))}`);
+      await until('document.querySelectorAll(".dusk-compose input[type=date]").length===2');
+      await shot("recurring");
+      await escape();
+      await click('.tp-toolbar [aria-label="上一页"]');
+      await click(".tp-switch button:last-child");
+      await find(".tp-month .tp-chip");
+      await shot("month-plan");
+      await click(".tp-month [data-today=true]");
+      await find(".tp-week .tp-block");
+      await js('[...document.querySelectorAll(".tp-block button")].find(el=>el.textContent.includes("核对本周工作计划")).click()');
+      await find(".task-editor");
+      assert.equal(await js('document.querySelector(".tp-fields input").value'),"90");
+      await click('.task-editor button[aria-label="关闭"]');
+      await js("window.reportTest=true");
+      await click(".tp-report-open");
+      await until('document.querySelector(".tp-report textarea")?.value.includes("整理发布清单")');
+      await click(".tp-report .tp-switch button:last-child");
+      await until('!document.querySelector(".tp-report .tp-primary").disabled');
+      await shot("report");
+      await click(".tp-report .tp-primary");
+      await until('document.querySelector(".tp-report .tp-primary").textContent==="已发送"');
+      assert(await js('document.querySelector(".tp-report .tp-primary").disabled'));
+      await escape();
+      await js("window.reportTest=false");
+      await click(".dusk-searchbar button");
+      await js(`{const el=document.querySelector("dialog input");Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,"整理");el.dispatchEvent(new Event("input",{bubbles:true}))}`);
+      await click(".tp-search>button");
+      await find(".tp-history summary span");
+      assert(await js('!document.querySelector(".tp-history details").open'));
+      await click(".tp-history summary");
+      await find(".tp-history article");
+      await shot("history-personal");
+      await click('.task-editor button[aria-label="关闭"]');
+      await click('[data-view="overview"]');
+      await until("document.querySelector('.dusk-metrics button:not(:disabled)')");
+      console.log("PASS planner, reports, task search and history");
       await checkBacklog("overview");
       await click("#dusk-header .new");
       await find(".dusk-compose");
@@ -782,7 +878,9 @@ async function run(role, views) {
         await js("fireTask(" + JSON.stringify(event) + "," + JSON.stringify(selector) + "," + y + ")");
         await wait(65);
       };
-      const writeCount = () => js("window.offlineCalls.filter(x=>x==='/tasks/task-0').length");
+      const baseline = await js("window.offlineCalls.filter(x=>x==='/tasks/task-0').length");
+      assert.equal(baseline,2); // Planner drag and resize, before any board operations.
+      const writeCount = async () => (await js("window.offlineCalls.filter(x=>x==='/tasks/task-0').length"))-baseline;
       await drag("dragstart", fromCard);
       await drag("dragover", dest);
       await find(".task-slot");
